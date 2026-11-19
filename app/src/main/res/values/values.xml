@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GymLog</string>
+    <color name="ic_bg">#1E7D46</color>
+
+    <style name="Theme.GymLog" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <!-- Notification text: inherits system notification colors so it adapts to light/dark. -->
+    <style name="NotifTitle" parent="@android:style/TextAppearance.Material.Notification.Title">
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="NotifText" parent="@android:style/TextAppearance.Material.Notification" />
+    <style name="NotifBtn" parent="@android:style/TextAppearance.Material.Notification.Title">
+        <item name="android:background">@drawable/notif_btn</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:layout_height">match_parent</item>
+    </style>
+    <style name="NotifBtnSmall" parent="@android:style/TextAppearance.Material.Notification">
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:layout_height">match_parent</item>
+    </style>
+</resources>

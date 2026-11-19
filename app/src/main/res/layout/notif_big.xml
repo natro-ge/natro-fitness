@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Expanded session notification. Only RemoteViews-safe views (no plain <View>). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/img"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginEnd="10dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_stat" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/title"
+                style="@style/NotifTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true" />
+
+            <TextView
+                android:id="@+id/subtitle"
+                style="@style/NotifText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2" />
+
+            <LinearLayout
+                android:id="@+id/rest_row"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/NotifText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⏱ Rest " />
+
+                <Chronometer
+                    android:id="@+id/rest"
+                    style="@style/NotifTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/banner"
+        style="@style/NotifText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:singleLine="true"
+        android:ellipsize="end" />
+
+    <!-- weight and reps steppers -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/w_minus" style="@style/NotifBtn" android:layout_width="40dp" android:text="−" />
+        <TextView android:id="@+id/weight" style="@style/NotifTitle" android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:gravity="center" android:textSize="17sp" />
+        <TextView android:id="@+id/w_plus" style="@style/NotifBtn" android:layout_width="40dp" android:text="+" />
+
+        <TextView android:id="@+id/r_minus" style="@style/NotifBtn" android:layout_width="40dp" android:layout_marginStart="10dp" android:text="−" />
+        <TextView android:id="@+id/reps" style="@style/NotifTitle" android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:gravity="center" android:textSize="17sp" />
+        <TextView android:id="@+id/r_plus" style="@style/NotifBtn" android:layout_width="40dp" android:text="+" />
+    </LinearLayout>
+
+    <!-- log buttons: each RIR button logs the set -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/warmup" style="@style/NotifBtnSmall" android:layout_width="54dp"
+            android:background="@drawable/notif_btn" android:text="W-up" />
+
+        <LinearLayout
+            android:id="@+id/rir_row"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/rir3" style="@style/NotifBtn" android:layout_width="0dp" android:layout_weight="1" android:text="3+" />
+            <TextView android:id="@+id/rir2" style="@style/NotifBtn" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="5dp" android:text="2" />
+            <TextView android:id="@+id/rir1" style="@style/NotifBtn" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="5dp" android:text="1" />
+            <TextView android:id="@+id/rir0" style="@style/NotifBtn" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="5dp" android:text="0" />
+        </LinearLayout>
+
+        <TextView android:id="@+id/log_warmup" style="@style/NotifBtn" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_marginStart="6dp" android:background="@drawable/notif_btn_accent" android:text="✓ Log warm-up" android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+        <TextView android:id="@+id/prev" style="@style/NotifBtnSmall" android:layout_width="0dp" android:layout_weight="1" android:text="◀ Prev" />
+        <TextView android:id="@+id/undo" style="@style/NotifBtnSmall" android:layout_width="0dp" android:layout_weight="1" android:text="↶ Undo" />
+        <TextView android:id="@+id/swap" style="@style/NotifBtnSmall" android:layout_width="0dp" android:layout_weight="1" android:text="⇄ Swap" />
+        <TextView android:id="@+id/next" style="@style/NotifBtnSmall" android:layout_width="0dp" android:layout_weight="1" android:text="Next ▶" />
+    </LinearLayout>
+</LinearLayout>
