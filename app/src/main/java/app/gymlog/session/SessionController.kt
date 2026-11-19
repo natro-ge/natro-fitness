@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.gymlog.auto.GymDetector
 import app.gymlog.data.AppPrefs
 import app.gymlog.data.Catalog
 import app.gymlog.data.Db
@@ -65,8 +66,10 @@ object SessionController {
     private var restTotal: Int = 0
     private var banner: String? = null
 
+    private lateinit var app: Context
+
     fun init(context: Context) {
-        val app = context.applicationContext
+        app = context.applicationContext
         db = Db(app)
         catalog = Catalog(app, db)
         prefs = AppPrefs(app)
@@ -170,11 +173,11 @@ object SessionController {
     // ------------------------------------------------------------------ session lifecycle
 
     /** Starts a session. For a split day the queue is the exercise order from the last time you did that day. */
-    fun startSession(split: String, groups: List<String>) {
+    fun startSession(split: String, groups: List<String>, gym: String? = null) {
         if (db.activeSession() != null) return
         val queue = if (split == Splits.FREESTYLE) emptyList() else
             db.lastSessionOfSplit(split, -1)?.let { s -> db.setsForSession(s.id).map { it.exerciseId }.distinct() }.orEmpty()
-        db.insertSession(System.currentTimeMillis(), split, groups, queue)
+        db.insertSession(System.currentTimeMillis(), split, groups, queue, gym ?: GymDetector.gymByWifi(app)?.name)
         draftOverride = null; restEndsAt = null; banner = null
         refresh()
         images.prefetch(queue.mapNotNull { catalog.byId(it) })

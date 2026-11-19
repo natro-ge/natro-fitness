@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GymLog</string>
+    <string name="shortcut_start">Start workout</string>
     <color name="ic_bg">#1E7D46</color>
 
     <style name="Theme.GymLog" parent="android:Theme.Material.NoActionBar">

@@ -1,7 +1,15 @@
 package app.gymlog
 
 import android.content.Intent
+import android.nfc.NdefMessage
+import android.nfc.NdefRecord
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.nfc.tech.Ndef
+import android.nfc.tech.NdefFormatable
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -49,6 +57,59 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    // ---------- NFC start-tag writer ----------
+
+    var nfcWriting by mutableStateOf(false)
+        private set
+
+    fun startNfcWrite() {
+        val adapter = NfcAdapter.getDefaultAdapter(this) ?: return
+        if (!adapter.isEnabled) {
+            Toast.makeText(this, "Turn on NFC first", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+            return
+        }
+        nfcWriting = true
+        val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+            NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+        adapter.enableReaderMode(this, { tag -> writeTag(tag) }, flags, null)
+    }
+
+    fun stopNfcWrite() {
+        NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
+        nfcWriting = false
+    }
+
+    private fun writeTag(tag: Tag) {
+        val msg = NdefMessage(
+            arrayOf(NdefRecord.createUri("gymlog://start"), NdefRecord.createApplicationRecord(packageName))
+        )
+        val ok = try {
+            val ndef = Ndef.get(tag)
+            if (ndef != null) {
+                ndef.connect(); ndef.writeNdefMessage(msg); ndef.close(); true
+            } else {
+                val f = NdefFormatable.get(tag)
+                if (f != null) { f.connect(); f.format(msg); f.close(); true } else false
+            }
+        } catch (_: Exception) {
+            false
+        }
+        runOnUiThread {
+            Toast.makeText(
+                this,
+                if (ok) "✓ Tag written — tap it to start a workout" else "Couldn't write this tag (locked or unsupported)",
+                Toast.LENGTH_LONG,
+            ).show()
+            stopNfcWrite()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (nfcWriting) stopNfcWrite()
     }
 
     override fun onResume() {

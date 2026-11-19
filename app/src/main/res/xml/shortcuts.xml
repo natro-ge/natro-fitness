@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_start">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="gymlog://start"
+            android:targetClass="app.gymlog.auto.QuickStartActivity"
+            android:targetPackage="app.gymlog" />
+    </shortcut>
+</shortcuts>

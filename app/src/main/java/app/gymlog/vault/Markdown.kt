@@ -214,7 +214,7 @@ object Markdown {
     }
 
     fun sessionsCsv(sessions: List<Session>, setsBySession: Map<Long, List<SetEntry>>): String {
-        val sb = StringBuilder("session_id,date,start,end,duration_min,split,muscle_groups,working_sets,warmup_sets,total_reps,volume_kg,avg_rir,status,note\n")
+        val sb = StringBuilder("session_id,date,start,end,duration_min,split,gym,muscle_groups,working_sets,warmup_sets,total_reps,volume_kg,avg_rir,status,note\n")
         for (s in sessions) {
             val ss = setsBySession[s.id].orEmpty()
             if (ss.isEmpty()) continue
@@ -222,7 +222,7 @@ object Markdown {
             val end = s.endedAt ?: ss.maxOf { it.loggedAt }
             val row = listOf(
                 s.id, date(s.startedAt), time(s.startedAt), s.endedAt?.let { time(it) },
-                ((end - s.startedAt) / 60000.0).roundToInt(), s.split, s.muscleGroups.joinToString(";"),
+                ((end - s.startedAt) / 60000.0).roundToInt(), s.split, s.gym, s.muscleGroups.joinToString(";"),
                 w.size, ss.size - w.size, w.sumOf { it.reps }, w.sumOf { it.volumeKg }.roundToLong(),
                 w.mapNotNull { it.rir }.takeIf { it.isNotEmpty() }?.let { fmt1(it.average()) },
                 if (s.endedAt == null) "in_progress" else "complete", s.note,
@@ -242,7 +242,7 @@ object Markdown {
 
         ## Files
         - `Data/sets.csv` — **one row per set, complete history. Use this for any numeric analysis.**
-        - `Data/sessions.csv` — one row per session (totals).
+        - `Data/sessions.csv` — one row per session (totals, gym name when detected).
         - `Sessions/YYYY/YYYY-MM-DD <Split>.md` — human-readable session notes (YAML frontmatter + one table per exercise).
         - `Exercises/<Name>.md` — per-exercise summary and history, newest first.
         - `Dashboard.md` — Dataview queries for Obsidian (needs the Dataview plugin).

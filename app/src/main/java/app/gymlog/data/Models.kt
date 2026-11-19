@@ -66,6 +66,16 @@ data class SetEntry(
 
 fun rirLabel(rir: Int): String = if (rir >= 3) "3+" else rir.toString()
 
+data class Gym(
+    val id: Long,
+    val name: String,
+    val lat: Double,
+    val lng: Double,
+    val radiusM: Float,
+    /** Gym Wi-Fi name, used to confirm arrival faster than GPS. */
+    val ssid: String?,
+)
+
 data class Session(
     val id: Long,
     val startedAt: Long,

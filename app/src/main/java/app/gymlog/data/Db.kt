@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Source of truth. The Obsidian vault is regenerated from this. */
-class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 1) {
+class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -53,15 +53,57 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 1) {
                 muscles TEXT NOT NULL,
                 equipment TEXT)"""
         )
+        createGyms(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createGyms(db)
+    }
+
+    private fun createGyms(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE gyms(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                lat REAL NOT NULL,
+                lng REAL NOT NULL,
+                radius_m REAL NOT NULL,
+                ssid TEXT)"""
+        )
+    }
+
+    // ---------- gyms ----------
+
+    fun gyms(): List<Gym> = readableDatabase.rawQuery("SELECT * FROM gyms ORDER BY id", null).use { c ->
+        val out = ArrayList<Gym>()
+        while (c.moveToNext()) out += Gym(
+            id = c.getLong(c.getColumnIndexOrThrow("id")),
+            name = c.getString(c.getColumnIndexOrThrow("name")),
+            lat = c.getDouble(c.getColumnIndexOrThrow("lat")),
+            lng = c.getDouble(c.getColumnIndexOrThrow("lng")),
+            radiusM = c.getFloat(c.getColumnIndexOrThrow("radius_m")),
+            ssid = c.stringOrNull("ssid"),
+        )
+        out
+    }
+
+    fun gym(id: Long): Gym? = gyms().firstOrNull { it.id == id }
+
+    fun insertGym(name: String, lat: Double, lng: Double, radiusM: Float, ssid: String?): Long =
+        writableDatabase.insert("gyms", null, ContentValues().apply {
+            put("name", name); put("lat", lat); put("lng", lng); put("radius_m", radiusM); put("ssid", ssid)
+        })
+
+    fun deleteGym(id: Long) {
+        writableDatabase.delete("gyms", "id=?", arrayOf(id.toString()))
+    }
 
     // ---------- sessions ----------
 
-    fun insertSession(startedAt: Long, split: String, groups: List<String>, queue: List<String>): Long =
+    fun insertSession(startedAt: Long, split: String, groups: List<String>, queue: List<String>, gym: String?): Long =
         writableDatabase.insert("sessions", null, ContentValues().apply {
             put("started_at", startedAt)
+            put("gym", gym)
             put("split", split)
             put("groups_csv", groups.joinToString(","))
             put("queue", queue.joinToString("\n"))

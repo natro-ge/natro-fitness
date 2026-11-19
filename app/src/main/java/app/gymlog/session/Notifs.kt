@@ -35,7 +35,10 @@ object Notifs {
     const val A_NOTE = "app.gymlog.NOTE"
     const val A_REST_PLUS = "app.gymlog.REST_PLUS"
     const val A_FINISH = "app.gymlog.FINISH"
+    const val A_START = "app.gymlog.START"
     const val EXTRA_RIR = "rir"
+    const val EXTRA_SPLIT = "split"
+    const val EXTRA_GYM = "gym"
 
     // Activity screens
     const val EXTRA_SCREEN = "screen"

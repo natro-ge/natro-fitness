@@ -16,6 +16,8 @@ import android.os.VibratorManager
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.gymlog.auto.Arrival
+import app.gymlog.data.Splits
 
 /**
  * Keeps the workout notification alive (foreground service) and turns its button taps
@@ -55,6 +57,11 @@ class SessionService : Service() {
     private fun handle(intent: Intent?) {
         val c = SessionController
         when (intent?.action) {
+            Notifs.A_START -> {
+                val split = intent.getStringExtra(Notifs.EXTRA_SPLIT) ?: c.suggestedSplit()
+                c.startSession(split, Splits.groups[split].orEmpty(), intent.getStringExtra(Notifs.EXTRA_GYM))
+                Arrival.clearPrompts(this)
+            }
             Notifs.A_W_MINUS -> c.adjustWeight(-1)
             Notifs.A_W_PLUS -> c.adjustWeight(1)
             Notifs.A_R_MINUS -> c.adjustReps(-1)

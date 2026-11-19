@@ -133,6 +133,8 @@ fun HomeScreen(onSessionStarted: (hasPlan: Boolean) -> Unit, onOpenSession: () -
         }
 
         item { VaultCard(vaultVersion) { vaultPicker.launch(null) } }
+        item { GymCard() }
+        item { QuickStartCard() }
         item { SettingsCard() }
 
         if (recent.isNotEmpty()) {
