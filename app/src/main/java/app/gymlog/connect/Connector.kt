@@ -426,7 +426,8 @@ object Connector {
         .put("note", s.note ?: JSONObject.NULL).put("hidden", s.hidden)
 
     private fun undo(a: JSONObject): JSONObject {
-        val token = a.getLong("token")
+        val token = if (a.has("token") && !a.isNull("token")) a.getLong("token") else Undo.latest()
+            ?: throw ConnectError("There's nothing to undo.")
         val e = Undo.take(token) ?: throw ConnectError("Nothing to undo for $token (already undone, or too old).")
         val u = e.getJSONObject("undo")
         when (u.getString("kind")) {
@@ -475,6 +476,8 @@ object Connector {
             file.writeText(kept.toString())
             return token
         }
+
+        fun latest(): Long? = load().let { arr -> if (arr.length() == 0) null else arr.getJSONObject(arr.length() - 1).getLong("token") }
 
         fun take(token: Long): JSONObject? {
             val arr = load()

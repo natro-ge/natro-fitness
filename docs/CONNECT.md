@@ -43,7 +43,7 @@ out.getString("error")   // a message to show, when it didn't
 | `add_limit` | `text`, `days` or `until` (none: until removed) | |
 | `remove_limit` | `id` | |
 | `set_missing` | `exercise_id`, `missing` (default true), `gym` (default the current one), `note` | |
-| `undo` | `token` | |
+| `undo` | `token` (none: the latest) | |
 
 Starting a workout isn't here: Android doesn't let a background call start GymLog's foreground service. `plan_day`
 saves the plan and he taps Start.
