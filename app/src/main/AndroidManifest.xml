@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Natro's phone app reads and edits GymLog through ConnectProvider: only apps signed with this app's key. -->
+    <permission
+        android:name="app.gymlog.permission.CONNECT"
+        android:label="Read and change your GymLog workouts"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -83,5 +89,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Live workout logging controls and rest timer in the notification" />
         </service>
+
+        <provider
+            android:name=".connect.ConnectProvider"
+            android:authorities="app.gymlog.connect"
+            android:exported="true"
+            android:permission="app.gymlog.permission.CONNECT" />
     </application>
 </manifest>

@@ -112,6 +112,10 @@ class PlanCache(context: Context) {
     fun save(plan: DayPlan) {
         file(plan.split).writeText(plan.toJson().toString())
     }
+
+    fun delete(split: String) {
+        file(split).delete()
+    }
 }
 
 /** Builds Claude's input from the app's own data. Pure text; no network. */

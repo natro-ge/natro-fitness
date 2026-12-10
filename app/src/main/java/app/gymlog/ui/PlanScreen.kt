@@ -93,6 +93,18 @@ object PlanStore {
         }
     }
 
+    /** A plan made elsewhere (Natro's coach): shown and saved as if Claude had just made it here. */
+    fun put(plan: DayPlan) {
+        plans[plan.split] = plan
+        errors.remove(plan.split)
+        cache().save(plan)
+    }
+
+    fun remove(split: String) {
+        plans.remove(split)
+        cache().delete(split)
+    }
+
     private fun update(split: String, f: (List<PlannedExercise>) -> List<PlannedExercise>) {
         val p = get(split) ?: return
         val np = p.copy(exercises = f(p.exercises), edited = true)
