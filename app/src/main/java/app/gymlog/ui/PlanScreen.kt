@@ -64,6 +64,8 @@ object PlanStore {
     val plans = mutableStateMapOf<String, DayPlan>()
     val loading = mutableStateMapOf<String, Boolean>()
     val errors = mutableStateMapOf<String, String>()
+    /** His note for Claude per day, sent with the next request ("left knee hurts", "45 minutes only"). */
+    val notes = mutableStateMapOf<String, String>()
 
     private fun cache(): PlanCache = cache ?: PlanCache(app.gymlog.GymApp.instance).also { cache = it }
 
@@ -78,7 +80,7 @@ object PlanStore {
         scope.launch {
             try {
                 val data = TrainingData.load(SessionController.db, SessionController.catalog)
-                val plan = PlanClient.generate(key, split, data)
+                val plan = PlanClient.generate(key, split, data, notes[split].orEmpty())
                 plans[split] = plan
                 cache().save(plan)
             } catch (e: PlanException) {
@@ -137,6 +139,7 @@ fun PlanScreen(nav: Nav, split: String) {
     val hasKey = remember { c.secure.hasApiKey }
     var editing by remember { mutableStateOf(false) }
     var weightFor by remember { mutableStateOf<Int?>(null) }
+    var noteOpen by remember { mutableStateOf(false) }
 
     // First visit with a key and nothing cached: ask right away.
     LaunchedEffect(split) { if (plan == null && hasKey && !loading) PlanStore.generate(split) }
@@ -152,6 +155,23 @@ fun PlanScreen(nav: Nav, split: String) {
                 Text("Claude needs your API key", style = MaterialTheme.typography.titleMedium)
                 Text("Add an Anthropic API key in Settings → Claude. It's stored encrypted on this phone and only sent to Anthropic.", color = g.iron2)
                 SecondaryButton("Open settings", { nav.go(Route.Settings) }, icon = Ico.GEAR)
+            }
+        }
+        if (hasKey) item { TodayPanel() }
+        if (hasKey) item {
+            val note = PlanStore.notes[split].orEmpty()
+            Panel {
+                if (!noteOpen && note.isBlank()) {
+                    SecondaryButton("Note for Claude", { noteOpen = true }, icon = Ico.EDIT)
+                } else {
+                    OutlinedTextField(
+                        note, { PlanStore.notes[split] = it }, Modifier.fillMaxWidth(),
+                        label = { Text("Note for Claude") },
+                        placeholder = { Text("e.g. leg is hurt, skip chest, 45 minutes only") },
+                    )
+                    PrimaryButton(if (plan == null) "Ask Claude" else "Plan again with this note",
+                        { PlanStore.generate(split) }, icon = Ico.SPARK, enabled = !loading && note.isNotBlank())
+                }
             }
         }
         if (loading) item {
@@ -178,6 +198,7 @@ fun PlanScreen(nav: Nav, split: String) {
                     "Made by Claude from your last ${plan.weeksUsed} weeks and your goal: ${c.prefs.goal.lowercase()}, ${c.prefs.daysPerWeek} days a week · " +
                         "${Dates.withDow(plan.createdAt)} ${app.gymlog.vault.Markdown.time(plan.createdAt)}" + if (plan.edited) " · edited" else "",
                 )
+                if (plan.asked.isNotBlank()) Label("You asked: ${plan.asked}")
             }
             itemsIndexed(plan.exercises, key = { i, e -> "$i-${e.exerciseId}" }) { i, e ->
                 PlanRow(i, e, editing,

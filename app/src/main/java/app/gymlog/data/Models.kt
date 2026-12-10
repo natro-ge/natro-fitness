@@ -104,3 +104,9 @@ data class BodyEntry(
     val thighCm: Double? = null,
     val note: String? = null,
 )
+
+/** Something to plan around, e.g. "left knee hurts: no deep knee bends". Null [untilMs] = until removed. */
+data class Limit(val id: Long, val text: String, val createdAt: Long, val untilMs: Long?)
+
+/** An exercise this gym can't do (no machine, broken), keyed by the gym's name as sessions store it. */
+data class Missing(val gym: String, val exerciseId: String, val at: Long, val note: String?)

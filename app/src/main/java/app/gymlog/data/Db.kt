@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Source of truth. The Obsidian vault is regenerated from this. */
-class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 3) {
+class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -56,6 +56,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 3) {
         )
         createGyms(db)
         createV3(db)
+        createV4(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -64,6 +65,26 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 3) {
             db.execSQL("ALTER TABLE sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
             createV3(db)
         }
+        if (oldVersion < 4) createV4(db)
+    }
+
+    /** v0.3: limits with an end date ("left knee hurts" for a week) and what a gym doesn't have. */
+    private fun createV4(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE limits(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                until_ms INTEGER)"""
+        )
+        db.execSQL(
+            """CREATE TABLE gym_missing(
+                gym TEXT NOT NULL,
+                exercise_id TEXT NOT NULL,
+                at INTEGER NOT NULL,
+                note TEXT,
+                PRIMARY KEY(gym, exercise_id))"""
+        )
     }
 
     /** v0.2: muscle-credit overrides, weekly targets, bodyweight log. */
@@ -463,6 +484,56 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 3) {
 
     fun deleteBodyweight(id: Long) {
         writableDatabase.delete("bodyweight", "id=?", arrayOf(id.toString()))
+    }
+
+    // ---------- limits ----------
+
+    /** Limits still in force at [now]: no end date, or ending later. */
+    fun limits(now: Long = System.currentTimeMillis()): List<Limit> =
+        readableDatabase.rawQuery(
+            "SELECT * FROM limits WHERE until_ms IS NULL OR until_ms > ? ORDER BY created_at",
+            arrayOf(now.toString()),
+        ).use { c ->
+            val out = ArrayList<Limit>()
+            while (c.moveToNext()) out += Limit(
+                id = c.getLong(c.getColumnIndexOrThrow("id")),
+                text = c.getString(c.getColumnIndexOrThrow("text")),
+                createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+                untilMs = c.longOrNull("until_ms"),
+            )
+            out
+        }
+
+    fun insertLimit(text: String, untilMs: Long?): Long = writableDatabase.insert("limits", null, ContentValues().apply {
+        put("text", text); put("created_at", System.currentTimeMillis()); put("until_ms", untilMs)
+    })
+
+    fun deleteLimit(id: Long) {
+        writableDatabase.delete("limits", "id=?", arrayOf(id.toString()))
+    }
+
+    // ---------- what a gym doesn't have ----------
+
+    fun missingAt(gym: String): List<Missing> =
+        readableDatabase.rawQuery("SELECT * FROM gym_missing WHERE gym=? ORDER BY at", arrayOf(gym)).use { c ->
+            val out = ArrayList<Missing>()
+            while (c.moveToNext()) out += Missing(
+                gym = c.getString(c.getColumnIndexOrThrow("gym")),
+                exerciseId = c.getString(c.getColumnIndexOrThrow("exercise_id")),
+                at = c.getLong(c.getColumnIndexOrThrow("at")),
+                note = c.stringOrNull("note"),
+            )
+            out
+        }
+
+    fun setMissing(gym: String, exerciseId: String, note: String?) {
+        writableDatabase.insertWithOnConflict("gym_missing", null, ContentValues().apply {
+            put("gym", gym); put("exercise_id", exerciseId); put("at", System.currentTimeMillis()); put("note", note)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun clearMissing(gym: String, exerciseId: String) {
+        writableDatabase.delete("gym_missing", "gym=? AND exercise_id=?", arrayOf(gym, exerciseId))
     }
 
     // ---------- cursor helpers ----------

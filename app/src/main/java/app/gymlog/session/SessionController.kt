@@ -320,7 +320,7 @@ object SessionController {
             db.updateSession(s.copy(endedAt = System.currentTimeMillis()))
             vault.writeAsync(s.id, final = true)
         }
-        draftOverride = null; restEndsAt = null; banner = null
+        draftOverride = null; restEndsAt = null; banner = null; lastChange = null
         refresh()
     }
 
@@ -514,6 +514,83 @@ object SessionController {
         db.updateSession(s.copy(queue = q, currentIndex = cur))
         draftOverride = null
         refresh()
+    }
+
+    // ------------------------------------------------------------------ changing the rest of the workout
+
+    /** The gym this is about: the live session's, the one whose Wi-Fi we're on, or the last one trained at. */
+    fun currentGym(): String? =
+        db.activeSession()?.gym ?: GymDetector.gymByWifi(app)?.name ?: db.recentSessions(1).firstOrNull()?.gym
+
+    /** What [replaceRest] changed, so one tap puts it back. Only the latest change; gone when the session ends. */
+    private data class Change(
+        val sessionId: Long,
+        val queue: List<String>,
+        val currentIndex: Int,
+        val planSessionId: Long,
+        val plan: Map<String, PlanTarget>,
+        val gym: String?,
+        val markedMissing: List<String>,
+    )
+
+    private var lastChange: Change? = null
+
+    val canUndoChange: Boolean get() = lastChange?.sessionId == state.session?.id && lastChange != null
+
+    /**
+     * Replaces the exercises not started yet with [targets], in order (what Claude or Natro made of "the hack squat
+     * isn't here"). Exercises with logged sets stay where they are; the current one stays if it has sets and isn't
+     * done. [missing] are marked as not available at this session's gym. Returns false with no live session.
+     */
+    fun replaceRest(targets: List<PlanTarget>, missing: List<String> = emptyList(), note: String? = null): Boolean {
+        val s = db.activeSession() ?: return false
+        val sets = db.setsForSession(s.id)
+        val started = s.queue.filter { id -> sets.any { it.exerciseId == id } }
+        val fresh = targets.filter { catalog.byId(it.exerciseId) != null && it.exerciseId !in started }
+            .distinctBy { it.exerciseId }
+        val gym = s.gym
+        val newlyMissing = if (gym == null) emptyList() else {
+            val already = db.missingAt(gym).map { it.exerciseId }.toSet()
+            missing.filter { it !in already && catalog.byId(it) != null }.distinct()
+        }
+        lastChange = Change(s.id, s.queue, s.currentIndex, planSessionId, plan, gym, newlyMissing)
+        if (gym != null) newlyMissing.forEach { db.setMissing(gym, it, note) }
+
+        val queue = started + fresh.map { it.exerciseId }
+        // Stay on the current exercise if it's under way and not finished; otherwise go to the first new one.
+        val cur = s.queue.getOrNull(s.currentIndex)
+        val curSets = sets.count { it.exerciseId == cur && !it.warmup }
+        val curTarget = cur?.let { planFor(s.id, it)?.sets } ?: 3
+        val index = when {
+            cur != null && cur in started && curSets < curTarget -> queue.indexOf(cur)
+            fresh.isNotEmpty() -> started.size
+            else -> (queue.size - 1).coerceAtLeast(0)
+        }
+        val merged = (if (s.id == planSessionId) plan else emptyMap()) + fresh.associateBy { it.exerciseId }
+        savePlan(s.id, merged.values.toList())
+        db.updateSession(s.copy(queue = queue, currentIndex = index))
+        draftOverride = null
+        banner = "↻ Workout changed"
+        refresh()
+        images.prefetch(fresh.mapNotNull { catalog.byId(it.exerciseId) })
+        vault.writeAsync(s.id, final = false)
+        return true
+    }
+
+    /** Puts back the queue, targets and gym marks from before the last [replaceRest]. */
+    fun undoChange(): Boolean {
+        val ch = lastChange ?: return false
+        val s = db.activeSession()?.takeIf { it.id == ch.sessionId } ?: return false
+        lastChange = null
+        if (ch.gym != null) ch.markedMissing.forEach { db.clearMissing(ch.gym, it) }
+        if (ch.planSessionId == s.id) savePlan(s.id, ch.plan.values.toList())
+        else { planSessionId = ch.planSessionId; plan = ch.plan; planFile.delete() }
+        db.updateSession(s.copy(queue = ch.queue, currentIndex = ch.currentIndex.coerceIn(0, (ch.queue.size - 1).coerceAtLeast(0))))
+        draftOverride = null
+        banner = "↶ Change undone"
+        refresh()
+        vault.writeAsync(s.id, final = false)
+        return true
     }
 
     // ------------------------------------------------------------------ rest timer

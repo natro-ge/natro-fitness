@@ -75,9 +75,11 @@ data class DayPlan(
     val weeksUsed: Int,
     /** True when the user changed it after Claude made it. */
     val edited: Boolean = false,
+    /** His note to Claude for this plan ("left knee hurts"), empty when none. */
+    val asked: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().put("split", split).put("note", note).put("created_at", createdAt)
-        .put("weeks", weeksUsed).put("edited", edited)
+        .put("weeks", weeksUsed).put("edited", edited).put("asked", asked)
         .put("exercises", JSONArray().apply { exercises.forEach { put(it.toJson()) } })
 
     companion object {
@@ -90,6 +92,7 @@ data class DayPlan(
                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
                 weeksUsed = o.optInt("weeks", 4),
                 edited = o.optBoolean("edited", false),
+                asked = o.optString("asked"),
             )
         }
     }
@@ -120,7 +123,9 @@ Respect the lifter's current plan for today's day: keep its exercises and order 
 Weights must be in the unit the lifter uses on that machine (shown in the history) and must be loadable: barbell lifts use a 20 kg bar with plates of 25, 20, 15, 10, 5 and 2.5 kg per side; dumbbells usually go up in 2–2.5 kg steps; lb machines in 5–10 lb steps.
 Effort is reps in reserve (RIR): 0 = failure, 3 = three or more left. Compound sets target RIR 1–2; isolation work RIR 0–1.
 Give 1–3 warm-up sets for the first heavy compound lifts (none for isolation work). Keep cues to one short sentence and reasons to one sentence that cites the numbers from the history.
-Use only exercise_id values from the list provided. The plan note is one or two sentences on the main focus of today's session."""
+Plan around what the lifter tells you. Limits in force (injuries, "no overhead pressing") are hard rules: leave out or replace whatever they rule out, and say so in "reason". A note for today ("short on time", "chest is sore", "skip legs") outranks the usual plan. Never include an exercise the gym doesn't have.
+Recovery is worked out from the logged sets: give a muscle that isn't recovered no direct work today (swap or drop that exercise, or cut it to one lighter set if it's only a helper), and go easier on one that's still recovering. A muscle that's recovered and under its weekly target is a good place for the freed-up sets.
+Use only exercise_id values from the list provided. The plan note is one or two sentences on the main focus of today's session, and names what you changed for the lifter's note, limits or recovery."""
 
     /** JSON schema for structured output: every plan parses. */
     val schema: JSONObject by lazy {
@@ -148,7 +153,76 @@ Use only exercise_id values from the list provided. The plan note is one or two 
 
     data class Input(val text: String, val weeks: Int)
 
-    fun build(split: String, d: TrainingData): Input {
+    /** What's true today besides the history: his note, the gym he's at (or last used), limits and recovery. */
+    data class Today(
+        val note: String = "",
+        val gym: String? = null,
+        val limits: List<app.gymlog.data.Limit> = emptyList(),
+        val missing: List<app.gymlog.data.Missing> = emptyList(),
+    ) {
+        val missingIds: Set<String> get() = missing.map { it.exerciseId }.toSet()
+
+        companion object {
+            /** Read from the app's own data. Call on the main thread. */
+            fun now(note: String = ""): Today {
+                val c = SessionController
+                val gym = c.currentGym()
+                return Today(note.trim(), gym, c.db.limits(), gym?.let { c.db.missingAt(it) }.orEmpty())
+            }
+        }
+    }
+
+    /** The parts both the day plan and a mid-workout change send: limits, today's gym, recovery. */
+    fun appendToday(sb: StringBuilder, d: TrainingData, t: Today) {
+        if (t.limits.isNotEmpty()) {
+            sb.appendLine("## Limits in force (hard rules)")
+            t.limits.forEach { l ->
+                sb.appendLine("- ${l.text}" + (l.untilMs?.let { " (until ${Dates.withDow(it)})" } ?: " (until he removes it)"))
+            }
+            sb.appendLine()
+        }
+        if (t.gym != null) {
+            sb.appendLine("## Gym: ${t.gym}")
+            if (t.missing.isEmpty()) sb.appendLine("Nothing marked as unavailable here.")
+            else {
+                sb.appendLine("Not available here (never plan these):")
+                t.missing.forEach { m -> sb.appendLine("- ${d.name(m.exerciseId)} [${m.exerciseId}]" + (m.note?.let { " — $it" } ?: "")) }
+            }
+            sb.appendLine()
+        }
+        sb.appendLine("## Recovery now (from logged sets: hard set 1, easy 0.5, fading over 72 h for big muscles, 48 h for small)")
+        sb.append(app.gymlog.data.Recovery.describe(app.gymlog.data.Recovery.of(d)))
+        sb.appendLine()
+    }
+
+    /**
+     * Exercises Claude may use: the day templates, everything he has logged, and catalog alternatives for the muscles
+     * those train (so a limit or a missing machine has somewhere to go), minus what this gym doesn't have.
+     */
+    fun allowed(d: TrainingData, base: Collection<String>, t: Today, extraPerMuscle: Int = 6): List<String> {
+        val c = SessionController
+        val usage = c.db.usageCounts()
+        val known = (base + d.sets.map { it.exerciseId } + listOf("Face_Pull")).distinct().filter { c.catalog.byId(it) != null }
+        val muscles = known.mapNotNull { c.catalog.byId(it) }.flatMap { it.primaryMuscles }.toSet()
+        val common = setOf("barbell", "dumbbell", "cable", "machine", "body only", "e-z curl bar")
+        val extra = muscles.flatMap { m ->
+            c.catalog.rank(c.catalog.all.filter { m in it.primaryMuscles && (it.custom || it.equipment in common) }, usage)
+                .take(extraPerMuscle).map { it.id }
+        }
+        return (known + extra).distinct().filter { it !in t.missingIds }
+    }
+
+    fun describeAllowed(sb: StringBuilder, d: TrainingData, ids: List<String>) {
+        val c = SessionController
+        sb.appendLine("## Allowed exercise_id values")
+        ids.forEach { id ->
+            val ex = c.catalog.byId(id)
+            sb.appendLine("- $id: ${d.name(id)}" + (ex?.equipment?.let { e -> " ($e" } ?: " (") +
+                (ex?.primaryMuscles?.takeIf { it.isNotEmpty() }?.let { ", ${it.joinToString("/")}" } ?: "") + ")")
+        }
+    }
+
+    fun build(split: String, d: TrainingData, today: Today = Today()): Input {
         val c = SessionController
         val p = c.prefs
         val since = Dates.today().minusWeeks(8)
@@ -162,6 +236,11 @@ Use only exercise_id values from the list provided. The plan note is one or two 
         sb.appendLine("## Lifter")
         sb.appendLine("Goal: ${p.goal}. Trains ${p.daysPerWeek} days a week. Bodyweight ${fmt1(p.bodyweightKg)} kg, height ${p.heightCm} cm. Level: ${p.experience}. Injuries: ${p.injuries}.")
         sb.appendLine("Gym has both kg and lb equipment; free barbell and dumbbells available.")
+        if (today.note.isNotBlank()) {
+            sb.appendLine()
+            sb.appendLine("## The lifter's note for today's plan")
+            sb.appendLine(today.note)
+        }
         sb.appendLine()
         sb.appendLine("## Current plan (three full-body days named Push/Pull/Legs)")
         sb.append(DayTemplates.describe())
@@ -177,6 +256,7 @@ Use only exercise_id values from the list provided. The plan note is one or two 
             sb.appendLine("- ${m.label}: ${fmt1(w)} / week (target ${fmt(t.low)}–${fmt(t.high)})" + if (w < t.low) " UNDER TARGET" else "")
         }
         sb.appendLine()
+        appendToday(sb, d, today)
 
         sb.appendLine("## Sets from the last $weeks weeks (weight unit as entered; @n = reps in reserve, 3 = 3 or more; W = warm-up)")
         for (s in recent) {
@@ -196,10 +276,7 @@ Use only exercise_id values from the list provided. The plan note is one or two 
         sb.appendLine("- Assisted Triceps Dip logs the counterweight: less weight is harder.")
         sb.appendLine()
 
-        val allowed = (DayTemplates.days.values.flatten().map { it.exerciseId } + d.sets.map { it.exerciseId } + listOf("Face_Pull"))
-            .distinct().filter { c.catalog.byId(it) != null }
-        sb.appendLine("## Allowed exercise_id values")
-        allowed.forEach { sb.appendLine("- $it: ${d.name(it)}" + (c.catalog.byId(it)?.equipment?.let { e -> " ($e)" } ?: "")) }
+        describeAllowed(sb, d, allowed(d, DayTemplates.days.values.flatten().map { it.exerciseId }, today))
         return Input(sb.toString(), weeks)
     }
 }

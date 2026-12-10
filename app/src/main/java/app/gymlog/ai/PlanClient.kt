@@ -32,12 +32,19 @@ object PlanClient {
     private const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
     /** Call from the main thread: the prompt reads app state there; only the network call moves to IO. */
-    suspend fun generate(apiKey: String, split: String, data: TrainingData): DayPlan {
-        val input = PlanPrompt.build(split, data)
-        return request(apiKey, split, input)
+    suspend fun generate(apiKey: String, split: String, data: TrainingData, note: String = ""): DayPlan {
+        val today = PlanPrompt.Today.now(note)
+        val input = PlanPrompt.build(split, data, today)
+        val json = ask(apiKey, PlanPrompt.SYSTEM, PlanPrompt.schema, input.text)
+        val arr = json.getJSONArray("exercises")
+        val exercises = (0 until arr.length()).map { PlannedExercise.fromJson(arr.getJSONObject(it)) }
+            .filter { it.exerciseId !in today.missingIds }
+        if (exercises.isEmpty()) throw PlanException("Claude sent an empty plan. Try Regenerate.")
+        return DayPlan(split, exercises, json.optString("plan_note"), System.currentTimeMillis(), input.weeks, asked = today.note)
     }
 
-    private suspend fun request(apiKey: String, split: String, input: PlanPrompt.Input): DayPlan = withContext(Dispatchers.IO) {
+    /** One structured-output call: [system], the user [text], an answer that fits [schema]. Runs on IO. */
+    suspend fun ask(apiKey: String, system: String, schema: JSONObject, text: String): JSONObject = withContext(Dispatchers.IO) {
         val client = AnthropicOkHttpClient.builder()
             .apiKey(apiKey)
             .timeout(Duration.ofMinutes(4))
@@ -49,14 +56,14 @@ object PlanClient {
                 .maxTokens(16000L)
                 .addBeta(FALLBACK_BETA)
                 .fallbacksDefault()
-                .system(PlanPrompt.SYSTEM)
+                .system(system)
                 .outputConfig(
                     BetaOutputConfig.builder()
                         .effort(BetaOutputConfig.Effort.MEDIUM)
-                        .format(BetaJsonOutputFormat.builder().schema(schema()).build())
+                        .format(BetaJsonOutputFormat.builder().schema(schemaOf(schema)).build())
                         .build()
                 )
-                .addUserMessage(input.text)
+                .addUserMessage(text)
                 .build()
 
             val response = try {
@@ -83,24 +90,19 @@ object PlanClient {
                 BetaStopReason.MAX_TOKENS -> throw PlanException("The plan was cut off. Try Regenerate.")
                 else -> {}
             }
-            val text = response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
-            val json = try {
-                JSONObject(text)
+            val out = response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
+            try {
+                JSONObject(out)
             } catch (e: Exception) {
-                throw PlanException("Couldn't read the plan Claude sent.")
+                throw PlanException("Couldn't read the answer Claude sent.")
             }
-            val arr = json.getJSONArray("exercises")
-            val exercises = (0 until arr.length()).map { PlannedExercise.fromJson(arr.getJSONObject(it)) }
-            if (exercises.isEmpty()) throw PlanException("Claude sent an empty plan. Try Regenerate.")
-            DayPlan(split, exercises, json.optString("plan_note"), System.currentTimeMillis(), input.weeks)
         } finally {
             client.close()
         }
     }
 
-    private fun schema(): BetaJsonOutputFormat.Schema {
+    private fun schemaOf(o: JSONObject): BetaJsonOutputFormat.Schema {
         val b = BetaJsonOutputFormat.Schema.builder()
-        val o = PlanPrompt.schema
         o.keys().forEach { k -> b.putAdditionalProperty(k, JsonValue.from(plain(o.get(k)))) }
         return b.build()
     }

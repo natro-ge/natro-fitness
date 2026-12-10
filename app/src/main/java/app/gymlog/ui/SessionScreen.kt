@@ -102,6 +102,7 @@ fun SessionScreen(onPick: (swap: Boolean) -> Unit, onFinished: () -> Unit) {
     val now = rememberNow()
     var confirmFinish by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SetEntry?>(null) }
+    var changing by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().background(Gym.colors.chalk),
@@ -117,6 +118,7 @@ fun SessionScreen(onPick: (swap: Boolean) -> Unit, onFinished: () -> Unit) {
                             if (st.targets.isNotEmpty()) " · AI plan" else "",
                     )
                 }
+                if (s.queue.isNotEmpty() && c.secure.hasApiKey) IconButton(Ico.SPARK, "Change workout", { changing = true })
                 OutlinedButton(
                     onClick = { confirmFinish = true },
                     border = BorderStroke(1.dp, Gym.colors.line),
@@ -165,6 +167,7 @@ fun SessionScreen(onPick: (swap: Boolean) -> Unit, onFinished: () -> Unit) {
     }
 
     editing?.let { set -> SetEditDialog(set, onDismiss = { editing = null }) }
+    if (changing || ChangeStore.loading) ChangeWorkoutDialog(onDismiss = { changing = false })
 
     if (confirmFinish) {
         val sets = st.sessionSets.size
