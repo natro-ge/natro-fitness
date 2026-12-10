@@ -47,3 +47,11 @@ out.getString("error")   // a message to show, when it didn't
 
 Starting a workout isn't here: Android doesn't let a background call start GymLog's foreground service. `plan_day`
 saves the plan and he taps Start.
+
+## Checking it
+
+`gradlew connectedDebugAndroidTest` runs `ConnectorTest` on the phone, through the provider, on the real data: reads,
+an edit and a limit each undone and checked back, and refusals. `gradle.properties` keeps GymLog installed afterwards
+(`android.injected.androidTest.leaveApksInstalledAfterRun`): without it Gradle uninstalls the app, which erases every
+workout on the phone (it did once, 2026-12-10; restored from a backup). Back up first all the same:
+`adb exec-out run-as app.gymlog sh -c 'tar cf - databases files shared_prefs' > backup.tar`.

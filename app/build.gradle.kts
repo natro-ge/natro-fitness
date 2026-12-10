@@ -13,6 +13,7 @@ android {
         targetSdk = 37
         versionCode = 2
         versionName = "0.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -52,4 +53,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.4.0")
     // Claude plan preview (runs on a background thread; key kept in Android Keystore)
     implementation("com.anthropic:anthropic-java:3.3.0")
+    // On-phone checks of the connector (ConnectorTest): run inside GymLog, through the provider, on the real data.
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
