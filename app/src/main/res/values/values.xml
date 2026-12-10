@@ -3,9 +3,10 @@
     <string name="app_name">GymLog</string>
     <string name="shortcut_start">Start workout</string>
     <color name="ic_bg">#1E7D46</color>
+    <color name="chalk">#EEF0EC</color>
 
     <style name="Theme.GymLog" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">@color/chalk</item>
     </style>
 
     <!-- Notification text: inherits system notification colors so it adapts to light/dark. -->

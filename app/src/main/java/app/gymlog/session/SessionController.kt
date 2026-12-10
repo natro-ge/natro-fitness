@@ -8,7 +8,10 @@ import androidx.compose.runtime.setValue
 import app.gymlog.auto.GymDetector
 import app.gymlog.data.AppPrefs
 import app.gymlog.data.Catalog
+import app.gymlog.data.Dates
+import app.gymlog.data.DayTemplates
 import app.gymlog.data.Db
+import app.gymlog.data.SecureStore
 import app.gymlog.data.Exercise
 import app.gymlog.data.ImageStore
 import app.gymlog.data.LB_TO_KG
@@ -17,12 +20,53 @@ import app.gymlog.data.SetEntry
 import app.gymlog.data.Splits
 import app.gymlog.data.WeightUnit
 import app.gymlog.vault.VaultWriter
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 import kotlin.math.round
 
 /** The values about to be logged for the next set. */
 data class Draft(val weight: Double, val unit: WeightUnit, val reps: Int, val warmup: Boolean)
+
+/** What a plan (Claude's or edited) asks for one exercise; pre-fills the logger. */
+data class PlanTarget(
+    val exerciseId: String,
+    val sets: Int,
+    val repsLow: Int,
+    val repsHigh: Int,
+    val weight: Double,
+    val unit: WeightUnit,
+    val rir: String,
+    /** Coach's one-line cue and reason from the generated plan; empty for hand-made targets. */
+    val cue: String = "",
+    val reason: String = "",
+) {
+    /** The RIR values the target accepts, e.g. "1–2" -> {1, 2}, "0-1" -> {0, 1}, "2" -> {2}. */
+    val rirValues: Set<Int>
+        get() {
+            val n = Regex("""\d""").findAll(rir).map { it.value.toInt().coerceIn(0, 3) }.toList()
+            return when {
+                n.isEmpty() -> emptySet()
+                n.size == 1 -> setOf(n[0])
+                else -> (minOf(n[0], n[1])..maxOf(n[0], n[1])).toSet()
+            }
+        }
+
+    fun repsLabel(): String = if (repsLow == repsHigh) "$repsLow" else "$repsLow–$repsHigh"
+
+    fun toJson(): JSONObject = JSONObject().put("id", exerciseId).put("sets", sets).put("lo", repsLow).put("hi", repsHigh)
+        .put("w", weight).put("u", unit.name).put("rir", rir).put("cue", cue).put("why", reason)
+
+    companion object {
+        fun fromJson(o: JSONObject) = PlanTarget(
+            o.getString("id"), o.getInt("sets"), o.getInt("lo"), o.getInt("hi"),
+            o.getDouble("w"), WeightUnit.valueOf(o.getString("u")), o.optString("rir"),
+            o.optString("cue"), o.optString("why"),
+        )
+    }
+}
 
 data class UiState(
     val session: Session? = null,
@@ -37,6 +81,12 @@ data class UiState(
     val restTotalSec: Int = 0,
     val nextExercise: Exercise? = null,
     val banner: String? = null,
+    /** The plan's ask for the current exercise, if the session was started from a plan. */
+    val planTarget: PlanTarget? = null,
+    /** Every exercise's plan target in this session (empty unless started from a generated plan). */
+    val targets: Map<String, PlanTarget> = emptyMap(),
+    /** True while the draft still holds the plan's suggested values, untouched by the lifter. */
+    val draftFromPlan: Boolean = false,
     val version: Long = 0,
 ) {
     val workingDone: Int get() = setsThisExercise.count { !it.warmup }
@@ -54,8 +104,13 @@ object SessionController {
     lateinit var prefs: AppPrefs; private set
     lateinit var images: ImageStore; private set
     lateinit var vault: VaultWriter; private set
+    lateinit var secure: SecureStore; private set
 
     var state by mutableStateOf(UiState())
+        private set
+
+    /** Bumped after any edit to logged data (import, edits, hide, mapping), so charts reload. */
+    var dataVersion by mutableStateOf(0L)
         private set
 
     private val listeners = CopyOnWriteArrayList<(UiState) -> Unit>()
@@ -75,7 +130,59 @@ object SessionController {
         prefs = AppPrefs(app)
         images = ImageStore(app) { refresh() }
         vault = VaultWriter(app, db, catalog, prefs, images)
+        secure = SecureStore(prefs)
+        loadPlan()
+        migrateV02()
         refresh()
+    }
+
+    /** One-time: hide the two 19 Nov 2026 test sessions from stats (they stay in the vault). */
+    private fun migrateV02() {
+        if (prefs.v02Migrated) return
+        db.allSessions().filter { isTestSession(it) }.forEach { db.setHidden(it.id, true) }
+        prefs.v02Migrated = true
+    }
+
+    /** The 19 Nov 2026 entries were tests: a couple of minutes long. */
+    fun isTestSession(s: Session): Boolean {
+        val d = Dates.day(s.startedAt)
+        return d.year == 2026 && d.monthValue == 11 && d.dayOfMonth == 19 &&
+            ((s.endedAt ?: s.startedAt) - s.startedAt) < 5 * 60_000L
+    }
+
+    // ------------------------------------------------------------------ active plan (from "Start this")
+
+    private var planSessionId: Long = -1
+    private var plan: Map<String, PlanTarget> = emptyMap()
+    private val planFile: File get() = File(app.filesDir, "active_plan.json")
+
+    private fun loadPlan() {
+        try {
+            if (!planFile.exists()) return
+            val o = JSONObject(planFile.readText())
+            planSessionId = o.getLong("session")
+            val arr = o.getJSONArray("targets")
+            plan = (0 until arr.length()).map { PlanTarget.fromJson(arr.getJSONObject(it)) }.associateBy { it.exerciseId }
+        } catch (_: Exception) {
+            plan = emptyMap()
+        }
+    }
+
+    private fun savePlan(sessionId: Long, targets: List<PlanTarget>) {
+        planSessionId = sessionId
+        plan = targets.associateBy { it.exerciseId }
+        val arr = JSONArray().apply { targets.forEach { put(it.toJson()) } }
+        planFile.writeText(JSONObject().put("session", sessionId).put("targets", arr).toString())
+    }
+
+    private fun planFor(sessionId: Long, exerciseId: String): PlanTarget? =
+        if (sessionId == planSessionId) plan[exerciseId] else null
+
+    /** Bump [dataVersion] and rewrite the whole vault so Obsidian matches the database. */
+    fun dataChanged() {
+        dataVersion++
+        refresh()
+        vault.writeAllAsync()
     }
 
     fun addListener(l: (UiState) -> Unit) = listeners.add(l)
@@ -95,8 +202,9 @@ object SessionController {
         val all = db.setsForSession(s.id)
         val setsEx = if (ex == null) emptyList() else all.filter { it.exerciseId == ex.id }
         val last = if (ex == null) emptyList() else db.lastTimeSets(ex.id, s.id)
-        val target = last.count { !it.warmup }.takeIf { it > 0 } ?: 3
-        val draft = ex?.let { draftOverride ?: computeDraft(it, setsEx, last) }
+        val pt = ex?.let { planFor(s.id, it.id) }
+        val target = pt?.sets ?: last.count { !it.warmup }.takeIf { it > 0 } ?: 3
+        val draft = ex?.let { draftOverride ?: computeDraft(it, setsEx, last, pt) }
         val next = s.queue.getOrNull(s.currentIndex + 1)?.let { catalog.byId(it) }
         publish(
             UiState(
@@ -112,6 +220,9 @@ object SessionController {
                 restTotalSec = restTotal,
                 nextExercise = next,
                 banner = banner,
+                planTarget = pt,
+                targets = if (s.id == planSessionId) plan else emptyMap(),
+                draftFromPlan = pt != null && draftOverride == null && setsEx.none { !it.warmup },
                 version = state.version + 1,
             )
         )
@@ -126,9 +237,12 @@ object SessionController {
      * Pre-fill: carry the weight you are using today, take target reps from the same set number
      * last time, and suggest +1 step when every working set last time had 2+ reps in reserve.
      */
-    private fun computeDraft(ex: Exercise, setsEx: List<SetEntry>, last: List<SetEntry>): Draft {
+    private fun computeDraft(ex: Exercise, setsEx: List<SetEntry>, last: List<SetEntry>, pt: PlanTarget? = null): Draft {
         val lastWorking = last.filter { !it.warmup }
         val doneWorking = setsEx.count { !it.warmup }
+
+        // Started from a plan: its weight and the low end of its rep range, until something is logged.
+        if (pt != null && setsEx.none { !it.warmup }) return Draft(pt.weight, pt.unit, pt.repsLow, false)
 
         val progressed: Draft? = lastWorking.firstOrNull()?.let { first ->
             val sameUnit = lastWorking.filter { it.unit == first.unit }
@@ -175,9 +289,24 @@ object SessionController {
     /** Starts a session. For a split day the queue is the exercise order from the last time you did that day. */
     fun startSession(split: String, groups: List<String>, gym: String? = null) {
         if (db.activeSession() != null) return
-        val queue = if (split == Splits.FREESTYLE) emptyList() else
-            db.lastSessionOfSplit(split, -1)?.let { s -> db.setsForSession(s.id).map { it.exerciseId }.distinct() }.orEmpty()
+        // The current plan's day template; otherwise the order you did that day last time.
+        val queue = when {
+            split == Splits.FREESTYLE -> emptyList()
+            DayTemplates.queue(split, catalog).isNotEmpty() -> DayTemplates.queue(split, catalog)
+            else -> db.lastSessionOfSplit(split, -1)?.let { s -> db.setsForSession(s.id).map { it.exerciseId }.distinct() }.orEmpty()
+        }
         db.insertSession(System.currentTimeMillis(), split, groups, queue, gym ?: GymDetector.gymByWifi(app)?.name)
+        draftOverride = null; restEndsAt = null; banner = null
+        refresh()
+        images.prefetch(queue.mapNotNull { catalog.byId(it) })
+    }
+
+    /** "Start this" on a plan: its exercise order, and weights/reps/sets pre-filled from the plan. */
+    fun startSessionWithPlan(split: String, targets: List<PlanTarget>, gym: String? = null) {
+        if (db.activeSession() != null) return
+        val queue = targets.map { it.exerciseId }.filter { catalog.byId(it) != null }.distinct()
+        val id = db.insertSession(System.currentTimeMillis(), split, Splits.groups[split].orEmpty(), queue, gym ?: GymDetector.gymByWifi(app)?.name)
+        savePlan(id, targets)
         draftOverride = null; restEndsAt = null; banner = null
         refresh()
         images.prefetch(queue.mapNotNull { catalog.byId(it) })
@@ -273,7 +402,7 @@ object SessionController {
         )
 
         banner = null
-        if (!d.warmup) {
+        if (!d.warmup && !ex.name.lowercase().contains("assisted")) {
             val prevBest = db.setsForExercise(ex.id).mapNotNull { it.e1rmKg }.maxOrNull()
             val e = entry.e1rmKg
             if (e != null && prevBest != null && e > prevBest + 0.05) banner = "🏆 New best: ${entry.short()}"
@@ -407,5 +536,36 @@ object SessionController {
         restEndsAt = null
         if (banner?.startsWith("🏆") != true) banner = null
         refresh()
+    }
+
+    // ------------------------------------------------------------------ editing logged data
+
+    fun editSet(entry: SetEntry) {
+        db.updateSet(entry)
+        dataChanged()
+    }
+
+    fun deleteSet(id: Long) {
+        db.deleteSet(id)
+        dataChanged()
+    }
+
+    fun setHidden(sessionId: Long, hidden: Boolean) {
+        db.setHidden(sessionId, hidden)
+        dataChanged()
+    }
+
+    fun updateSessionMeta(s: Session) {
+        db.updateSessionMeta(s.id, s.startedAt, s.endedAt, s.split, s.gym, s.note)
+        dataChanged()
+    }
+
+    /** Deletes a finished session, its sets and its vault note. */
+    fun deleteSession(id: Long) {
+        val s = db.session(id) ?: return
+        if (s.endedAt == null && state.session?.id == id) return // finish or discard the live one instead
+        vault.deleteSessionNoteAsync(s)
+        db.deleteSession(id)
+        dataChanged()
     }
 }

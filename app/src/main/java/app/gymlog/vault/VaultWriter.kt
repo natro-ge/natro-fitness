@@ -43,6 +43,25 @@ class VaultWriter(
         writeStatic(root, force = true)
     }
 
+    /** Removes a deleted session's note (the CSVs are rewritten by the following writeAllAsync). */
+    fun deleteSessionNoteAsync(s: Session) = bg {
+        val root = root() ?: return@bg
+        val name = s.vaultFile ?: return@bg
+        root.findFile("Sessions")?.findFile(Markdown.year(s.startedAt))?.findFile(name)?.delete()
+    }
+
+    /** Reads a text file from the vault, e.g. "Data/sets.csv". Null if the vault or file is missing. */
+    fun readText(vararg path: String): String? {
+        var f: DocumentFile = rootReadable() ?: return null
+        for (p in path) f = f.findFile(p) ?: return null
+        return context.contentResolver.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    private fun rootReadable(): DocumentFile? {
+        val uri = prefs.vaultUri ?: return null
+        return DocumentFile.fromTreeUri(context, Uri.parse(uri))?.takeIf { it.canRead() }
+    }
+
     private fun bg(block: () -> Unit) {
         executor.execute {
             try {

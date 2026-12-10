@@ -1,6 +1,8 @@
 package app.gymlog
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
@@ -11,49 +13,46 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import app.gymlog.session.Notifs
 import app.gymlog.session.SessionController
 import app.gymlog.session.SessionService
-import app.gymlog.ui.HomeScreen
-import app.gymlog.ui.PickerScreen
-import app.gymlog.ui.SessionScreen
-
-enum class Screen { Home, Session, PickAdd, PickSwap }
+import app.gymlog.ui.AppRoot
+import app.gymlog.ui.Nav
+import app.gymlog.ui.Route
+import app.gymlog.ui.theme.GymTheme
 
 class MainActivity : ComponentActivity() {
-    private var screen by mutableStateOf(Screen.Home)
+    private val nav = Nav()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (SessionController.state.session != null) screen = Screen.Session
+        if (SessionController.state.session != null) nav.openSession()
         handleIntent(intent)
         setContent {
             GymTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    App()
+                    NotificationPermission()
+                    AppRoot(nav)
                 }
             }
         }
     }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -120,46 +119,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        screen = when (intent?.getStringExtra(Notifs.EXTRA_SCREEN)) {
-            Notifs.SCREEN_SESSION -> Screen.Session
-            Notifs.SCREEN_PICK_ADD -> Screen.PickAdd
-            Notifs.SCREEN_PICK_SWAP -> Screen.PickSwap
-            else -> screen
-        }
-    }
-
-    @Composable
-    private fun App() {
-        val st = SessionController.state
-        val current = if (st.session == null && screen != Screen.Home) Screen.Home else screen
-        BackHandler(enabled = current != Screen.Home) {
-            screen = if (current == Screen.Session) Screen.Home else Screen.Session
-        }
-        when (current) {
-            Screen.Home -> HomeScreen(
-                onSessionStarted = { hasPlan -> screen = if (hasPlan) Screen.Session else Screen.PickAdd },
-                onOpenSession = { screen = Screen.Session },
-            )
-            Screen.Session -> SessionScreen(
-                onPick = { swap -> screen = if (swap) Screen.PickSwap else Screen.PickAdd },
-                onFinished = { screen = Screen.Home },
-            )
-            Screen.PickAdd, Screen.PickSwap -> PickerScreen(
-                swap = current == Screen.PickSwap,
-                onDone = { screen = Screen.Session },
-            )
+        when (intent?.getStringExtra(Notifs.EXTRA_SCREEN)) {
+            Notifs.SCREEN_SESSION -> nav.openSession()
+            Notifs.SCREEN_PICK_ADD -> { nav.openSession(); nav.go(Route.PickAdd) }
+            Notifs.SCREEN_PICK_SWAP -> { nav.openSession(); nav.go(Route.PickSwap) }
         }
     }
 }
 
 @Composable
-fun GymTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+private fun NotificationPermission() {
     val ctx = LocalContext.current
-    val scheme = when {
-        android.os.Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
-    MaterialTheme(colorScheme = scheme, content = content)
 }

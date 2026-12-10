@@ -11,8 +11,8 @@ android {
         applicationId = "app.gymlog"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -30,6 +30,16 @@ android {
     buildFeatures {
         compose = true
     }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*",
+                "META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/INDEX.LIST",
+                "META-INF/native-image/**", // GraalVM configs from the Anthropic SDK; unused on Android
+            )
+        }
+    }
 }
 
 dependencies {
@@ -40,4 +50,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("com.google.android.gms:play-services-location:21.4.0")
+    // Claude plan preview (runs on a background thread; key kept in Android Keystore)
+    implementation("com.anthropic:anthropic-java:3.3.0")
 }

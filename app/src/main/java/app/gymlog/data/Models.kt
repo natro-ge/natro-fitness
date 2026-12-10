@@ -88,4 +88,19 @@ data class Session(
     val currentIndex: Int,
     val vaultFile: String?,
     val note: String?,
+    /** Hidden from stats and charts (test entries). Still written to the vault. */
+    val hidden: Boolean = false,
+) {
+    val durationMin: Long get() = ((endedAt ?: startedAt) - startedAt) / 60000
+}
+
+data class BodyEntry(
+    val id: Long,
+    val at: Long,
+    val kg: Double,
+    val waistCm: Double? = null,
+    val chestCm: Double? = null,
+    val armCm: Double? = null,
+    val thighCm: Double? = null,
+    val note: String? = null,
 )

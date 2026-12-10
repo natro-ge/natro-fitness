@@ -23,6 +23,12 @@ class Catalog(private val context: Context, private val db: Db) {
 
     fun custom(): List<Exercise> = customCache ?: db.customExercises().also { customCache = it }
 
+    /** After custom exercises were added outside [addCustom] (vault import). */
+    fun invalidateCustom() {
+        customCache = null
+        byIdCache.clear()
+    }
+
     fun addCustom(name: String, group: String, equipment: String): Exercise {
         val id = "custom_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') + "_" + System.currentTimeMillis() % 100000
         val muscles = MuscleGroups.map[group].orEmpty().take(1)

@@ -214,7 +214,7 @@ object Markdown {
     }
 
     fun sessionsCsv(sessions: List<Session>, setsBySession: Map<Long, List<SetEntry>>): String {
-        val sb = StringBuilder("session_id,date,start,end,duration_min,split,gym,muscle_groups,working_sets,warmup_sets,total_reps,volume_kg,avg_rir,status,note\n")
+        val sb = StringBuilder("session_id,date,start,end,duration_min,split,gym,muscle_groups,working_sets,warmup_sets,total_reps,volume_kg,avg_rir,status,note,hidden\n")
         for (s in sessions) {
             val ss = setsBySession[s.id].orEmpty()
             if (ss.isEmpty()) continue
@@ -225,7 +225,7 @@ object Markdown {
                 ((end - s.startedAt) / 60000.0).roundToInt(), s.split, s.gym, s.muscleGroups.joinToString(";"),
                 w.size, ss.size - w.size, w.sumOf { it.reps }, w.sumOf { it.volumeKg }.roundToLong(),
                 w.mapNotNull { it.rir }.takeIf { it.isNotEmpty() }?.let { fmt1(it.average()) },
-                if (s.endedAt == null) "in_progress" else "complete", s.note,
+                if (s.endedAt == null) "in_progress" else "complete", s.note, if (s.hidden) 1 else 0,
             )
             sb.append(row.joinToString(",") { csv(it) }).append('\n')
         }
@@ -242,7 +242,8 @@ object Markdown {
 
         ## Files
         - `Data/sets.csv` — **one row per set, complete history. Use this for any numeric analysis.**
-        - `Data/sessions.csv` — one row per session (totals, gym name when detected).
+        - `Data/sessions.csv` — one row per session (totals, gym name when detected). `hidden` = 1 marks
+          sessions the user hid from stats (test entries); **exclude them from analysis.**
         - `Sessions/YYYY/YYYY-MM-DD <Split>.md` — human-readable session notes (YAML frontmatter + one table per exercise).
         - `Exercises/<Name>.md` — per-exercise summary and history, newest first.
         - `Dashboard.md` — Dataview queries for Obsidian (needs the Dataview plugin).
@@ -271,6 +272,9 @@ object Markdown {
         - The split rotation is Push → Pull → Legs. Freestyle sessions are extra and don't advance the rotation.
         - The app suggests +1 weight step when every working set last time had RIR ≥ 2 (double progression).
         - A session with `status: in_progress` is still running.
+        - Hard sets = working sets at RIR 0–2 (RIR 3 means "3 or more", so it doesn't count as hard).
+        - Assisted exercises (e.g. Assisted Triceps Dip) log the counterweight: less weight is harder,
+          so their e1rm_kg is meaningless.
 
         ## Useful analyses
         - Progression per exercise: max e1rm_kg per session over time; flag exercises that stalled for 3+ sessions.

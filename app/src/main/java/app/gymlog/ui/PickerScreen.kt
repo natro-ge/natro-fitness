@@ -40,10 +40,17 @@ import app.gymlog.data.MuscleGroups
 import app.gymlog.session.SessionController
 
 @Composable
-fun PickerScreen(swap: Boolean, onDone: () -> Unit) {
+fun PickerScreen(
+    swap: Boolean,
+    onDone: () -> Unit,
+    title: String? = null,
+    groups: List<String>? = null,
+    /** When set, the chosen id goes here instead of the live session (e.g. swapping in a plan). */
+    onChoose: ((String) -> Unit)? = null,
+) {
     val c = SessionController
     val st = c.state
-    val groups = st.session?.muscleGroups.orEmpty()
+    val groups = groups ?: st.session?.muscleGroups.orEmpty()
     var query by remember { mutableStateOf("") }
     var onlyGroups by remember { mutableStateOf(groups.isNotEmpty()) }
     var customOpen by remember { mutableStateOf(false) }
@@ -57,7 +64,11 @@ fun PickerScreen(swap: Boolean, onDone: () -> Unit) {
     val list = if (words.isEmpty()) pool else pool.filter { ex -> words.all { ex.name.lowercase().contains(it) } }
 
     fun choose(id: String) {
-        if (swap) c.swapCurrent(id) else c.addExercise(id)
+        when {
+            onChoose != null -> onChoose(id)
+            swap -> c.swapCurrent(id)
+            else -> c.addExercise(id)
+        }
         onDone()
     }
 
@@ -65,7 +76,7 @@ fun PickerScreen(swap: Boolean, onDone: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (swap) "Swap ${st.exercise?.name ?: "exercise"}" else "Add exercise",
+                title ?: if (swap) "Swap ${st.exercise?.name ?: "exercise"}" else "Add exercise",
                 style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onDone) { Text("Back") }

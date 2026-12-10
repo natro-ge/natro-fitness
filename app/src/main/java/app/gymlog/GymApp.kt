@@ -10,6 +10,7 @@ import app.gymlog.session.SessionController
 class GymApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        instance = this
         SessionController.init(this)
         Notifs.ensureChannels(this)
         Arrival.ensureChannel(this)
@@ -17,5 +18,10 @@ class GymApp : Application() {
         SessionController.addListener { AutoEnd.schedule(this) }
         AutoEnd.schedule(this)
         GymDetector.register(this)
+    }
+
+    companion object {
+        lateinit var instance: GymApp
+            private set
     }
 }

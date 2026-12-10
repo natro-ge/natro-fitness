@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Source of truth. The Obsidian vault is regenerated from this. */
-class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
+class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -21,7 +21,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
                 queue TEXT NOT NULL DEFAULT '',
                 current_index INTEGER NOT NULL DEFAULT 0,
                 vault_file TEXT,
-                note TEXT)"""
+                note TEXT,
+                hidden INTEGER NOT NULL DEFAULT 0)"""
         )
         db.execSQL(
             """CREATE TABLE sets(
@@ -54,10 +55,38 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
                 equipment TEXT)"""
         )
         createGyms(db)
+        createV3(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createGyms(db)
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+            createV3(db)
+        }
+    }
+
+    /** v0.2: muscle-credit overrides, weekly targets, bodyweight log. */
+    private fun createV3(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE muscle_map(
+                exercise_id TEXT NOT NULL,
+                muscle TEXT NOT NULL,
+                credit REAL NOT NULL,
+                PRIMARY KEY(exercise_id, muscle))"""
+        )
+        db.execSQL("CREATE TABLE targets(muscle TEXT PRIMARY KEY, low REAL NOT NULL, high REAL NOT NULL)")
+        db.execSQL(
+            """CREATE TABLE bodyweight(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at INTEGER NOT NULL,
+                kg REAL NOT NULL,
+                waist_cm REAL,
+                chest_cm REAL,
+                arm_cm REAL,
+                thigh_cm REAL,
+                note TEXT)"""
+        )
     }
 
     private fun createGyms(db: SQLiteDatabase) {
@@ -157,6 +186,34 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
         writableDatabase.delete("sessions", "id=?", arrayOf(id.toString()))
     }
 
+    fun setHidden(id: Long, hidden: Boolean) {
+        writableDatabase.update("sessions", ContentValues().apply { put("hidden", if (hidden) 1 else 0) }, "id=?", arrayOf(id.toString()))
+    }
+
+    /** Edits made after the fact (Session detail screen). */
+    fun updateSessionMeta(id: Long, startedAt: Long, endedAt: Long?, split: String, gym: String?, note: String?) {
+        writableDatabase.update("sessions", ContentValues().apply {
+            put("started_at", startedAt)
+            if (endedAt == null) putNull("ended_at") else put("ended_at", endedAt)
+            put("split", split)
+            put("gym", gym)
+            put("note", note)
+        }, "id=?", arrayOf(id.toString()))
+    }
+
+    /** Insert a finished session with known times (vault import). */
+    fun insertImportedSession(s: Session): Long = writableDatabase.insert("sessions", null, ContentValues().apply {
+        put("started_at", s.startedAt)
+        put("ended_at", s.endedAt)
+        put("split", s.split)
+        put("groups_csv", s.muscleGroups.joinToString(","))
+        put("gym", s.gym)
+        put("queue", s.queue.joinToString("\n"))
+        put("current_index", 0)
+        put("note", s.note)
+        put("hidden", if (s.hidden) 1 else 0)
+    })
+
     private fun querySessions(sql: String, vararg args: String): List<Session> =
         readableDatabase.rawQuery(sql, args).use { c ->
             val out = ArrayList<Session>()
@@ -175,6 +232,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
         currentIndex = getInt(getColumnIndexOrThrow("current_index")),
         vaultFile = stringOrNull("vault_file"),
         note = stringOrNull("note"),
+        hidden = getInt(getColumnIndexOrThrow("hidden")) == 1,
     )
 
     // ---------- sets ----------
@@ -191,6 +249,22 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
         put("logged_at", s.loggedAt)
         put("note", s.note)
     })
+
+    fun updateSet(s: SetEntry) {
+        writableDatabase.update("sets", ContentValues().apply {
+            put("exercise_id", s.exerciseId)
+            put("set_no", s.setNo)
+            put("warmup", if (s.warmup) 1 else 0)
+            put("weight", s.weight)
+            put("unit", s.unit.name)
+            put("reps", s.reps)
+            if (s.rir == null) putNull("rir") else put("rir", s.rir)
+            put("logged_at", s.loggedAt)
+            put("note", s.note)
+        }, "id=?", arrayOf(s.id.toString()))
+    }
+
+    fun set(id: Long): SetEntry? = querySets("SELECT * FROM sets WHERE id=?", id.toString()).firstOrNull()
 
     fun updateSetNote(id: Long, note: String?) {
         writableDatabase.update("sets", ContentValues().apply { put("note", note) }, "id=?", arrayOf(id.toString()))
@@ -280,6 +354,16 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
         })
     }
 
+    /** Keeps the given id (vault import of a custom exercise from another install). */
+    fun insertCustomExerciseIfMissing(e: Exercise) {
+        writableDatabase.insertWithOnConflict("custom_exercises", null, ContentValues().apply {
+            put("id", e.id)
+            put("name", e.name)
+            put("muscles", e.primaryMuscles.joinToString(","))
+            put("equipment", e.equipment)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
     fun customExercises(): List<Exercise> =
         readableDatabase.rawQuery("SELECT * FROM custom_exercises ORDER BY name", null).use { c ->
             val out = ArrayList<Exercise>()
@@ -295,6 +379,91 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 2) {
             )
             out
         }
+
+    // ---------- muscle credit overrides ----------
+
+    fun muscleOverrides(): Map<String, Map<Muscle, Double>> =
+        readableDatabase.rawQuery("SELECT exercise_id, muscle, credit FROM muscle_map", null).use { c ->
+            val out = HashMap<String, MutableMap<Muscle, Double>>()
+            while (c.moveToNext()) {
+                val m = Muscle.of(c.getString(1)) ?: continue
+                out.getOrPut(c.getString(0)) { LinkedHashMap() }[m] = c.getDouble(2)
+            }
+            out
+        }
+
+    /** Replaces the mapping for one exercise. Null restores the default. */
+    fun setMuscleOverride(exerciseId: String, credit: Map<Muscle, Double>?) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("muscle_map", "exercise_id=?", arrayOf(exerciseId))
+            credit?.filterValues { it > 0 }?.forEach { (m, v) ->
+                db.insert("muscle_map", null, ContentValues().apply {
+                    put("exercise_id", exerciseId); put("muscle", m.key); put("credit", v)
+                })
+            }
+            // An empty override ("trains nothing") is stored as a marker row so it isn't mistaken for "default".
+            if (credit != null && credit.values.none { it > 0 }) {
+                db.insert("muscle_map", null, ContentValues().apply {
+                    put("exercise_id", exerciseId); put("muscle", "none"); put("credit", 0.0)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun overriddenExercises(): Set<String> =
+        readableDatabase.rawQuery("SELECT DISTINCT exercise_id FROM muscle_map", null).use { c ->
+            val out = HashSet<String>(); while (c.moveToNext()) out += c.getString(0); out
+        }
+
+    // ---------- weekly targets ----------
+
+    fun targets(): Map<Muscle, Target> {
+        val out = defaultTargets().toMutableMap()
+        readableDatabase.rawQuery("SELECT muscle, low, high FROM targets", null).use { c ->
+            while (c.moveToNext()) Muscle.of(c.getString(0))?.let { out[it] = Target(c.getDouble(1), c.getDouble(2)) }
+        }
+        return out
+    }
+
+    fun setTarget(m: Muscle, t: Target?) {
+        if (t == null) writableDatabase.delete("targets", "muscle=?", arrayOf(m.key))
+        else writableDatabase.insertWithOnConflict("targets", null, ContentValues().apply {
+            put("muscle", m.key); put("low", t.low); put("high", t.high)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    // ---------- bodyweight ----------
+
+    fun bodyweights(): List<BodyEntry> =
+        readableDatabase.rawQuery("SELECT * FROM bodyweight ORDER BY at", null).use { c ->
+            val out = ArrayList<BodyEntry>()
+            while (c.moveToNext()) out += BodyEntry(
+                id = c.getLong(c.getColumnIndexOrThrow("id")),
+                at = c.getLong(c.getColumnIndexOrThrow("at")),
+                kg = c.getDouble(c.getColumnIndexOrThrow("kg")),
+                waistCm = c.doubleOrNull("waist_cm"),
+                chestCm = c.doubleOrNull("chest_cm"),
+                armCm = c.doubleOrNull("arm_cm"),
+                thighCm = c.doubleOrNull("thigh_cm"),
+                note = c.stringOrNull("note"),
+            )
+            out
+        }
+
+    fun insertBodyweight(e: BodyEntry): Long = writableDatabase.insert("bodyweight", null, ContentValues().apply {
+        put("at", e.at); put("kg", e.kg)
+        put("waist_cm", e.waistCm); put("chest_cm", e.chestCm); put("arm_cm", e.armCm); put("thigh_cm", e.thighCm)
+        put("note", e.note)
+    })
+
+    fun deleteBodyweight(id: Long) {
+        writableDatabase.delete("bodyweight", "id=?", arrayOf(id.toString()))
+    }
 
     // ---------- cursor helpers ----------
 
