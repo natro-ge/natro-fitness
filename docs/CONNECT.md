@@ -29,6 +29,7 @@ out.getString("error")   // a message to show, when it didn't
 | `exercises` | `query` (words in the name), `muscle`, `equipment`, `limit` (≤ 60) | the catalog, most used first: id, name, equipment, muscles, `sessions_done`, `last` sets, `missing_here` |
 | `live` | — | `running`; the session, `queue` (each exercise's `state`: not started/started/done, its sets and target), `can_undo_change` |
 | `plan` | `split` (default: the next day in the rotation) | the saved plan for that day, as the Plan screen shows it |
+| `export` | `known` (the last `fingerprint`) | everything Natro's server keeps a copy of, compact: `sessions` `[id, started_ms, ended_ms, split, gym]`, `sets` `[session_id, exercise_id, kg, reps, rir, warmup 0/1, logged_ms]`, `exercises` `{id: {name, credit: {muscle: sets}}}` for those in the log, `targets` `{muscle: [low, high]}`, `fingerprint`; hidden sessions left out. When `known` is the current fingerprint: just `{"same": true, "fingerprint"}` |
 
 ## Writes
 
@@ -55,3 +56,7 @@ an edit and a limit each undone and checked back, and refusals. `gradle.properti
 (`android.injected.androidTest.leaveApksInstalledAfterRun`): without it Gradle uninstalls the app, which erases every
 workout on the phone (it did once, 2026-12-10; restored from a backup). Back up first all the same:
 `adb exec-out run-as app.gymlog sh -c 'tar cf - databases files shared_prefs' > backup.tar`.
+
+## Changes
+
+Every database write (Db.onWrite) leads, 20 s after the last of a burst, to a broadcast `app.gymlog.CHANGED` to Natro's phone app (`dev.natro`), heard only with `app.gymlog.permission.CONNECT` (connect/Changes.kt). Natro's brain then asks for `export` with the fingerprint it has.

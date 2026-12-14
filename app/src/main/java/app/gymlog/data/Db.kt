@@ -9,6 +9,12 @@ import android.database.sqlite.SQLiteOpenHelper
 /** Source of truth. The Obsidian vault is regenerated from this. */
 class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
+    /** Called on every write (Changes.kt tells Natro, so its copy follows). */
+    var onWrite: (() -> Unit)? = null
+
+    /** The database for a write: every write goes through here, so none is missed. */
+    private val written: SQLiteDatabase get() = writableDatabase.also { onWrite?.invoke() }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE sessions(
@@ -140,18 +146,18 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     fun gym(id: Long): Gym? = gyms().firstOrNull { it.id == id }
 
     fun insertGym(name: String, lat: Double, lng: Double, radiusM: Float, ssid: String?): Long =
-        writableDatabase.insert("gyms", null, ContentValues().apply {
+        written.insert("gyms", null, ContentValues().apply {
             put("name", name); put("lat", lat); put("lng", lng); put("radius_m", radiusM); put("ssid", ssid)
         })
 
     fun deleteGym(id: Long) {
-        writableDatabase.delete("gyms", "id=?", arrayOf(id.toString()))
+        written.delete("gyms", "id=?", arrayOf(id.toString()))
     }
 
     // ---------- sessions ----------
 
     fun insertSession(startedAt: Long, split: String, groups: List<String>, queue: List<String>, gym: String?): Long =
-        writableDatabase.insert("sessions", null, ContentValues().apply {
+        written.insert("sessions", null, ContentValues().apply {
             put("started_at", startedAt)
             put("gym", gym)
             put("split", split)
@@ -161,7 +167,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
         })
 
     fun updateSession(s: Session) {
-        writableDatabase.update("sessions", ContentValues().apply {
+        written.update("sessions", ContentValues().apply {
             put("ended_at", s.endedAt)
             put("queue", s.queue.joinToString("\n"))
             put("current_index", s.currentIndex)
@@ -174,7 +180,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
     /** Only touches vault_file, so the background vault writer never races the live session state. */
     fun setVaultFile(id: Long, name: String) {
-        writableDatabase.update("sessions", ContentValues().apply { put("vault_file", name) }, "id=?", arrayOf(id.toString()))
+        written.update("sessions", ContentValues().apply { put("vault_file", name) }, "id=?", arrayOf(id.toString()))
     }
 
     fun session(id: Long): Session? = querySessions("SELECT * FROM sessions WHERE id=?", id.toString()).firstOrNull()
@@ -203,17 +209,17 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     }
 
     fun deleteSession(id: Long) {
-        writableDatabase.delete("sets", "session_id=?", arrayOf(id.toString()))
-        writableDatabase.delete("sessions", "id=?", arrayOf(id.toString()))
+        written.delete("sets", "session_id=?", arrayOf(id.toString()))
+        written.delete("sessions", "id=?", arrayOf(id.toString()))
     }
 
     fun setHidden(id: Long, hidden: Boolean) {
-        writableDatabase.update("sessions", ContentValues().apply { put("hidden", if (hidden) 1 else 0) }, "id=?", arrayOf(id.toString()))
+        written.update("sessions", ContentValues().apply { put("hidden", if (hidden) 1 else 0) }, "id=?", arrayOf(id.toString()))
     }
 
     /** Edits made after the fact (Session detail screen). */
     fun updateSessionMeta(id: Long, startedAt: Long, endedAt: Long?, split: String, gym: String?, note: String?) {
-        writableDatabase.update("sessions", ContentValues().apply {
+        written.update("sessions", ContentValues().apply {
             put("started_at", startedAt)
             if (endedAt == null) putNull("ended_at") else put("ended_at", endedAt)
             put("split", split)
@@ -223,7 +229,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     }
 
     /** Insert a finished session with known times (vault import). */
-    fun insertImportedSession(s: Session): Long = writableDatabase.insert("sessions", null, ContentValues().apply {
+    fun insertImportedSession(s: Session): Long = written.insert("sessions", null, ContentValues().apply {
         put("started_at", s.startedAt)
         put("ended_at", s.endedAt)
         put("split", s.split)
@@ -258,7 +264,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
     // ---------- sets ----------
 
-    fun insertSet(s: SetEntry): Long = writableDatabase.insert("sets", null, ContentValues().apply {
+    fun insertSet(s: SetEntry): Long = written.insert("sets", null, ContentValues().apply {
         put("session_id", s.sessionId)
         put("exercise_id", s.exerciseId)
         put("set_no", s.setNo)
@@ -272,7 +278,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     })
 
     fun updateSet(s: SetEntry) {
-        writableDatabase.update("sets", ContentValues().apply {
+        written.update("sets", ContentValues().apply {
             put("exercise_id", s.exerciseId)
             put("set_no", s.setNo)
             put("warmup", if (s.warmup) 1 else 0)
@@ -288,11 +294,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     fun set(id: Long): SetEntry? = querySets("SELECT * FROM sets WHERE id=?", id.toString()).firstOrNull()
 
     fun updateSetNote(id: Long, note: String?) {
-        writableDatabase.update("sets", ContentValues().apply { put("note", note) }, "id=?", arrayOf(id.toString()))
+        written.update("sets", ContentValues().apply { put("note", note) }, "id=?", arrayOf(id.toString()))
     }
 
     fun deleteSet(id: Long) {
-        writableDatabase.delete("sets", "id=?", arrayOf(id.toString()))
+        written.delete("sets", "id=?", arrayOf(id.toString()))
     }
 
     fun setsForSession(sessionId: Long): List<SetEntry> =
@@ -359,7 +365,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
         }
 
     fun setPrefUnit(exerciseId: String, unit: WeightUnit) {
-        val db = writableDatabase
+        val db = written
         db.execSQL("INSERT OR IGNORE INTO exercise_prefs(exercise_id) VALUES(?)", arrayOf(exerciseId))
         db.execSQL("UPDATE exercise_prefs SET unit=? WHERE exercise_id=?", arrayOf(unit.name, exerciseId))
     }
@@ -367,7 +373,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     // ---------- custom exercises ----------
 
     fun insertCustomExercise(e: Exercise) {
-        writableDatabase.insert("custom_exercises", null, ContentValues().apply {
+        written.insert("custom_exercises", null, ContentValues().apply {
             put("id", e.id)
             put("name", e.name)
             put("muscles", e.primaryMuscles.joinToString(","))
@@ -377,7 +383,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
     /** Keeps the given id (vault import of a custom exercise from another install). */
     fun insertCustomExerciseIfMissing(e: Exercise) {
-        writableDatabase.insertWithOnConflict("custom_exercises", null, ContentValues().apply {
+        written.insertWithOnConflict("custom_exercises", null, ContentValues().apply {
             put("id", e.id)
             put("name", e.name)
             put("muscles", e.primaryMuscles.joinToString(","))
@@ -415,7 +421,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
     /** Replaces the mapping for one exercise. Null restores the default. */
     fun setMuscleOverride(exerciseId: String, credit: Map<Muscle, Double>?) {
-        val db = writableDatabase
+        val db = written
         db.beginTransaction()
         try {
             db.delete("muscle_map", "exercise_id=?", arrayOf(exerciseId))
@@ -452,8 +458,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
     }
 
     fun setTarget(m: Muscle, t: Target?) {
-        if (t == null) writableDatabase.delete("targets", "muscle=?", arrayOf(m.key))
-        else writableDatabase.insertWithOnConflict("targets", null, ContentValues().apply {
+        if (t == null) written.delete("targets", "muscle=?", arrayOf(m.key))
+        else written.insertWithOnConflict("targets", null, ContentValues().apply {
             put("muscle", m.key); put("low", t.low); put("high", t.high)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -476,14 +482,14 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
             out
         }
 
-    fun insertBodyweight(e: BodyEntry): Long = writableDatabase.insert("bodyweight", null, ContentValues().apply {
+    fun insertBodyweight(e: BodyEntry): Long = written.insert("bodyweight", null, ContentValues().apply {
         put("at", e.at); put("kg", e.kg)
         put("waist_cm", e.waistCm); put("chest_cm", e.chestCm); put("arm_cm", e.armCm); put("thigh_cm", e.thighCm)
         put("note", e.note)
     })
 
     fun deleteBodyweight(id: Long) {
-        writableDatabase.delete("bodyweight", "id=?", arrayOf(id.toString()))
+        written.delete("bodyweight", "id=?", arrayOf(id.toString()))
     }
 
     // ---------- limits ----------
@@ -504,12 +510,12 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
             out
         }
 
-    fun insertLimit(text: String, untilMs: Long?): Long = writableDatabase.insert("limits", null, ContentValues().apply {
+    fun insertLimit(text: String, untilMs: Long?): Long = written.insert("limits", null, ContentValues().apply {
         put("text", text); put("created_at", System.currentTimeMillis()); put("until_ms", untilMs)
     })
 
     fun deleteLimit(id: Long) {
-        writableDatabase.delete("limits", "id=?", arrayOf(id.toString()))
+        written.delete("limits", "id=?", arrayOf(id.toString()))
     }
 
     // ---------- what a gym doesn't have ----------
@@ -527,13 +533,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
         }
 
     fun setMissing(gym: String, exerciseId: String, note: String?) {
-        writableDatabase.insertWithOnConflict("gym_missing", null, ContentValues().apply {
+        written.insertWithOnConflict("gym_missing", null, ContentValues().apply {
             put("gym", gym); put("exercise_id", exerciseId); put("at", System.currentTimeMillis()); put("note", note)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun clearMissing(gym: String, exerciseId: String) {
-        writableDatabase.delete("gym_missing", "gym=? AND exercise_id=?", arrayOf(gym, exerciseId))
+        written.delete("gym_missing", "gym=? AND exercise_id=?", arrayOf(gym, exerciseId))
     }
 
     // ---------- cursor helpers ----------

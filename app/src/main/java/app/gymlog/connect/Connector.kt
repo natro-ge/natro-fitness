@@ -50,17 +50,55 @@ object Connector {
         "remove_limit" -> removeLimit(args)
         "set_missing" -> setMissing(args)
         "undo" -> undo(args)
+        "export" -> export(args)
         else -> throw ConnectError("Unknown operation \"$op\".")
     }
 
     val OPS = listOf(
         "about", "summary", "history", "exercises", "live", "plan",
         "edit_set", "add_set", "delete_set", "edit_session", "plan_day", "replace_rest",
-        "add_limit", "remove_limit", "set_missing", "undo",
+        "add_limit", "remove_limit", "set_missing", "undo", "export",
     )
 
     private val c get() = SessionController
     private fun data() = TrainingData.load(c.db, c.catalog)
+
+    /**
+     * Everything Natro's server keeps a copy of, compact (docs/CONNECT.md, "export"): the sessions that count (hidden
+     * ones left out, as every chart does), their sets as rows, each exercise's name and muscle credit (his overrides
+     * included), and his weekly targets. "fingerprint" is a hash of all that: given the one it has as "known", the
+     * answer is just {"same": true}, so a copy that's up to date costs nothing to check.
+     */
+    private fun export(a: JSONObject): JSONObject {
+        val d = data()
+        val sessions = JSONArray()
+        d.sessions.sortedBy { it.startedAt }.forEach { s ->
+            sessions.put(JSONArray().put(s.id).put(s.startedAt).put(s.endedAt ?: JSONObject.NULL).put(s.split).put(s.gym ?: JSONObject.NULL))
+        }
+        val sets = JSONArray()
+        d.sets.sortedWith(compareBy({ it.sessionId }, { it.loggedAt })).forEach { x ->
+            sets.put(
+                JSONArray().put(x.sessionId).put(x.exerciseId).put(Calc.r1(x.weightKg)).put(x.reps)
+                    .put(x.rir ?: JSONObject.NULL).put(if (x.warmup) 1 else 0).put(x.loggedAt)
+            )
+        }
+        val exercises = JSONObject()
+        d.sets.map { it.exerciseId }.distinct().sorted().forEach { id ->
+            val credit = JSONObject()
+            d.credit(id).entries.sortedBy { it.key.key }.forEach { (m, v) -> credit.put(m.key, v) }
+            exercises.put(id, JSONObject().put("name", d.name(id)).put("credit", credit))
+        }
+        val targets = JSONObject()
+        Muscle.entries.forEach { m ->
+            val t = d.targets[m]
+            targets.put(m.key, JSONArray().put(t?.low ?: m.defaultLow).put(t?.high ?: m.defaultHigh))
+        }
+        val body = JSONObject().put("sessions", sessions).put("sets", sets).put("exercises", exercises).put("targets", targets)
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-1").digest(body.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        if (a.optString("known") == fingerprint) return JSONObject().put("same", true).put("fingerprint", fingerprint)
+        return body.put("fingerprint", fingerprint).put("version", VERSION)
+    }
 
     // ------------------------------------------------------------------ shapes
 

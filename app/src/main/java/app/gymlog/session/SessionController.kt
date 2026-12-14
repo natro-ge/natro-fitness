@@ -1,5 +1,6 @@
 package app.gymlog.session
 
+import app.gymlog.connect.Changes
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
@@ -126,6 +127,7 @@ object SessionController {
     fun init(context: Context) {
         app = context.applicationContext
         db = Db(app)
+        db.onWrite = { Changes.soon(app) }
         catalog = Catalog(app, db)
         prefs = AppPrefs(app)
         images = ImageStore(app) { refresh() }
