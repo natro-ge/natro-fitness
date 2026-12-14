@@ -6,6 +6,8 @@
         android:name="app.gymlog.permission.CONNECT"
         android:label="Read and change your GymLog workouts"
         android:protectionLevel="signature" />
+    <!-- Held too, as Natro's receiver of app.gymlog.CHANGED lets in only senders with it (connect/Changes.kt). -->
+    <uses-permission android:name="app.gymlog.permission.CONNECT" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
