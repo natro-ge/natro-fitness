@@ -93,6 +93,7 @@ object ChangeClient {
         val arr = json.getJSONArray("exercises")
         val rest = (0 until arr.length()).map { PlannedExercise.fromJson(arr.getJSONObject(it)) }
             .filter { c.catalog.byId(it.exerciseId) != null }
+            .map { it.loadable() }
         val missing = json.optJSONArray("missing_here")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         return WorkoutChange(rest, missing, json.optString("note"))
     }

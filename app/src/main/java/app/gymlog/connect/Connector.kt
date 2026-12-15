@@ -381,7 +381,7 @@ object Connector {
         val exercises = (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val ex = exerciseOrThrow(o.getString("exercise_id"))
-            PlannedExercise.fromJson(o.put("name", o.optString("name").ifBlank { ex.name }))
+            PlannedExercise.fromJson(o.put("name", o.optString("name").ifBlank { ex.name })).loadable()
         }
         if (exercises.isEmpty()) throw ConnectError("A plan needs at least one exercise.")
         val before = PlanStore.get(split)
@@ -390,7 +390,7 @@ object Connector {
         PlanStore.put(plan)
         val token = Undo.add("Plan for $split", JSONObject().put("kind", "plan_restore").put("split", split)
             .put("plan", before?.toJson() ?: JSONObject.NULL))
-        return JSONObject().put("saved", plan.toJson()).put("undo", token)
+        return JSONObject().put("saved", plan.toJson()).put("undo", token).put("check_weights", weightWarnings(exercises))
             .put("running_session", c.db.activeSession() != null)
     }
 
@@ -398,16 +398,20 @@ object Connector {
     private fun replaceRest(a: JSONObject): JSONObject {
         if (c.db.activeSession() == null) throw ConnectError("No workout is running. Use plan_day for the next one.")
         val arr = a.getJSONArray("exercises")
-        val targets = (0 until arr.length()).map { i ->
+        val exercises = (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val ex = exerciseOrThrow(o.getString("exercise_id"))
-            PlannedExercise.fromJson(o.put("name", o.optString("name").ifBlank { ex.name })).toTarget()
+            PlannedExercise.fromJson(o.put("name", o.optString("name").ifBlank { ex.name })).loadable()
         }
         val missing = a.optJSONArray("missing_here")?.let { m -> (0 until m.length()).map { m.getString(it) } }.orEmpty()
-        if (!c.replaceRest(targets, missing, a.optString("note").ifBlank { null })) throw ConnectError("No workout is running.")
+        if (!c.replaceRest(exercises.map { it.toTarget() }, missing, a.optString("note").ifBlank { null })) throw ConnectError("No workout is running.")
         val token = Undo.add("Changed the workout", JSONObject().put("kind", "change"))
-        return live().put("undo", token)
+        return live().put("undo", token).put("check_weights", weightWarnings(exercises))
     }
+
+    /** Weights far from what he lifted lately, so the coach can fix or mention them. */
+    private fun weightWarnings(exercises: List<PlannedExercise>) =
+        JSONArray(exercises.mapNotNull { e -> e.weightWarning()?.let { "${e.name}: $it" } })
 
     private fun limitsJson(): JSONArray = JSONArray(c.db.limits().map {
         JSONObject().put("id", it.id).put("text", it.text).put("since", iso(it.createdAt))

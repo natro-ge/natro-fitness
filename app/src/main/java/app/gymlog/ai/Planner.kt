@@ -8,6 +8,7 @@ import app.gymlog.data.Filters
 import app.gymlog.data.Muscle
 import app.gymlog.data.RangeOption
 import app.gymlog.data.TrainingData
+import app.gymlog.data.WeightCheck
 import app.gymlog.data.WeightUnit
 import app.gymlog.data.fmt
 import app.gymlog.data.fmt1
@@ -33,6 +34,25 @@ data class PlannedExercise(
     val cue: String,
     val reason: String,
 ) {
+    /** With weights that can be loaded (see [WeightCheck.loadable]). */
+    fun loadable(): PlannedExercise {
+        val c = SessionController
+        val equipment = c.catalog.byId(exerciseId)?.equipment
+        val history = c.db.setsForExercise(exerciseId)
+        return copy(
+            weight = WeightCheck.loadable(weight, unit, equipment, history),
+            warmups = warmups.map { it.copy(weight = WeightCheck.loadable(it.weight, it.unit, equipment, history)) },
+        )
+    }
+
+    /** A line when the weight is far from what he lifted lately, else null. */
+    fun weightWarning(): String? {
+        val c = SessionController
+        val ex = c.catalog.byId(exerciseId) ?: return null
+        return WeightCheck.warning(weight, unit, c.db.setsForExercise(exerciseId), c.stepFor(ex, unit),
+            assisted = ex.name.lowercase().contains("assisted"))
+    }
+
     fun toTarget() = PlanTarget(exerciseId, sets, repsLow, repsHigh, weight, unit, rirTarget, cue, reason)
 
     fun toJson(): JSONObject = JSONObject()
@@ -276,7 +296,6 @@ Use only exercise_id values from the list provided. The plan note is one or two 
         }
         sb.appendLine()
         sb.appendLine("## Data notes")
-        sb.appendLine("- One of the two Wide-Grip Lat Pulldown sessions (26 Nov at 100–115 lb, or 30 Nov at 40–70 lb) was logged wrong; the lifter hasn't said which, so be conservative with that lift.")
         sb.appendLine("- Assisted Triceps Dip logs the counterweight: less weight is harder.")
         sb.appendLine()
 

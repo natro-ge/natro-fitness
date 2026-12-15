@@ -39,6 +39,7 @@ object PlanClient {
         val arr = json.getJSONArray("exercises")
         val exercises = (0 until arr.length()).map { PlannedExercise.fromJson(arr.getJSONObject(it)) }
             .filter { it.exerciseId !in today.missingIds }
+            .map { it.loadable() }
         if (exercises.isEmpty()) throw PlanException("Claude sent an empty plan. Try Regenerate.")
         return DayPlan(split, exercises, json.optString("plan_note"), System.currentTimeMillis(), input.weeks, asked = today.note)
     }

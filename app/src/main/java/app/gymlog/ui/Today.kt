@@ -168,7 +168,10 @@ fun ChangeWorkoutDialog(onDismiss: () -> Unit) {
                     }
                     done != null -> {
                         if (done.note.isNotBlank()) Text(done.note)
-                        done.rest.forEach { e -> Text("• ${e.name} · ${e.sets}×${e.repsLow}–${e.repsHigh}", style = MaterialTheme.typography.bodySmall) }
+                        done.rest.forEach { e ->
+                            Text("• ${e.name} · ${e.sets}×${e.repsLow}–${e.repsHigh}", style = MaterialTheme.typography.bodySmall)
+                            remember(e) { e.weightWarning() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = g.warn) }
+                        }
                         if (done.missingHere.isNotEmpty()) Label(
                             "Remembered as not here: " + done.missingHere.joinToString(", ") { c.catalog.byId(it)?.name ?: it },
                         )

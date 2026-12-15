@@ -261,6 +261,7 @@ private fun PlanRow(
 ) {
     val g = Gym.colors
     val ex = SessionController.catalog.byId(e.exerciseId)
+    val warning = remember(e.exerciseId, e.weight, e.unit) { e.weightWarning() }
     Column {
         HorizontalDivider(color = g.line)
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Top) {
@@ -275,6 +276,7 @@ private fun PlanRow(
                     )
                 }
                 Text("${e.sets} × ${e.repsLow}–${e.repsHigh} · RIR ${e.rirTarget}", style = MaterialTheme.typography.bodyMedium, color = g.iron2)
+                warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = g.warn) }
                 if (ex?.equipment == "barbell" && e.unit == WeightUnit.KG) {
                     platesPerSide(e.weight)?.let { plates ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
