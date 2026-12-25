@@ -14,12 +14,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -110,6 +115,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.strength(nav: Nav, da
         }
         val pts = Calc.strengthSeries(data, id, measure, s.fixedKg).filter { it.sessionId in inRange }
         item { StrengthCard(nav, data, pts, measure, assisted) }
+        item { BaselineCard(data, id) }
         item {
             Panel {
                 Label("Other exercises · change in est. 1RM over the range")
@@ -217,6 +223,66 @@ private fun StrengthCard(nav: Nav, data: TrainingData, pts: List<Calc.Point>, me
                 p.sets.forEach { st -> Text(st.short(), style = MaterialTheme.typography.bodySmall, color = g.iron2) }
                 TextButton(onClick = { nav.go(Route.SessionDetail(p.sessionId)) }, modifier = Modifier.heightIn(min = 40.dp)) { Text("Open session") }
             }
+        }
+    }
+}
+
+/** Where this exercise's strength starts counting, for when he fixed his form or changed machine (see Baselines). */
+@Composable
+private fun BaselineCard(data: TrainingData, exerciseId: String) {
+    val c = SessionController
+    val from = data.baselines[exerciseId]
+    var open by remember(exerciseId) { mutableStateOf(false) }
+    // The days he did it, newest first: strength can count from any of them.
+    val days = remember(data, exerciseId) {
+        data.sets.filter { it.exerciseId == exerciseId && !it.warmup }.groupBy { Dates.day(it.loggedAt) }.toList().sortedByDescending { it.first }
+    }
+    Panel {
+        if (from == null) Label("Fixed your form or changed machine? Count strength from that day on.")
+        else {
+            val left = days.count { Dates.startMs(it.first) < from }
+            Text("Strength counts from ${Dates.withDow(from)}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            if (left > 0) Label("$left earlier session${if (left == 1) " is" else "s are"} left out of strength, bests and plans. Volume and recovery still count them.")
+        }
+        TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 40.dp)) { Text(if (from == null) "Reset strength baseline" else "Change baseline") }
+    }
+    if (open) BaselineDialog(data.name(exerciseId), days, from, onDismiss = { open = false }) { ms ->
+        c.db.setBaseline(exerciseId, ms)
+        ProgressState.selected = null
+        ProgressState.zoom = null
+        c.dataChanged()
+        open = false
+    }
+}
+
+@Composable
+private fun BaselineDialog(name: String, days: List<Pair<LocalDate, List<app.gymlog.data.SetEntry>>>, from: Long?, onDismiss: () -> Unit, onSave: (Long?) -> Unit) {
+    // Null = every session counts. A reset starts on the latest day: usually the first one done right.
+    var picked by remember { mutableStateOf(if (from != null) Dates.day(from) else days.firstOrNull()?.first) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Count $name from") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                days.forEach { (day, sets) -> BaselineOption(Dates.withDow(day), sets.joinToString(", ") { it.short() }, picked == day) { picked = day } }
+                BaselineOption("All sessions", "No baseline: every session counts", picked == null) { picked = null }
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(picked?.let { Dates.startMs(it) }) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun BaselineOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Gym.colors.iron2)
         }
     }
 }

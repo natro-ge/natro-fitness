@@ -77,7 +77,12 @@ class TrainingData(
     private val catalog: Catalog,
     private val overrides: Map<String, Map<Muscle, Double>>,
     val targets: Map<Muscle, Target>,
+    /** Exercise id -> the first moment its sets count for strength (see [Baselines]). */
+    val baselines: Map<String, Long> = emptyMap(),
 ) {
+    /** The sets strength is judged by: bests, estimated 1RM, progress. Volume and recovery use all of [sets]. */
+    val strengthSets: List<SetEntry> = Baselines.after(sets, baselines)
+
     val sessionById: Map<Long, Session> = sessions.associateBy { it.id }
     private val creditCache = HashMap<String, Map<Muscle, Double>>()
 
@@ -127,7 +132,7 @@ class TrainingData(
             val sessions = db.allSessions().filter { !it.hidden }
             val ids = sessions.map { it.id }.toHashSet()
             val sets = db.allSets().filter { it.sessionId in ids }
-            return TrainingData(sessions, sets, catalog, db.muscleOverrides(), db.targets())
+            return TrainingData(sessions, sets, catalog, db.muscleOverrides(), db.targets(), db.baselines())
         }
     }
 }
@@ -207,7 +212,7 @@ object Calc {
     /** Sets that beat the previous best estimated 1RM for their exercise, newest first. */
     fun prs(d: TrainingData): List<Pr> {
         val out = ArrayList<Pr>()
-        for ((id, ss) in d.sets.filter { !it.warmup }.groupBy { it.exerciseId }) {
+        for ((id, ss) in d.strengthSets.filter { !it.warmup }.groupBy { it.exerciseId }) {
             if (d.isAssisted(id)) continue
             var best: Double? = null
             for ((_, day) in ss.sortedBy { it.loggedAt }.groupBy { it.sessionId }) {
@@ -229,7 +234,7 @@ object Calc {
     data class Point(val day: LocalDate, val sessionId: Long, val value: Double, val pr: Boolean, val sets: List<SetEntry>, val label: String)
 
     fun strengthSeries(d: TrainingData, exerciseId: String, measure: Measure, fixedKg: Double? = null): List<Point> {
-        val working = d.sets.filter { it.exerciseId == exerciseId && !it.warmup }
+        val working = d.strengthSets.filter { it.exerciseId == exerciseId && !it.warmup }
         val out = ArrayList<Point>()
         var best = Double.NEGATIVE_INFINITY
         for ((sid, ss) in working.sortedBy { it.loggedAt }.groupBy { it.sessionId }) {
@@ -260,19 +265,20 @@ object Calc {
 
     /** Weights (kg, rounded) this exercise was done at, most used first — for "reps at a fixed weight". */
     fun weightsUsed(d: TrainingData, exerciseId: String): List<Pair<Double, String>> =
-        d.sets.filter { it.exerciseId == exerciseId && !it.warmup }
+        d.strengthSets.filter { it.exerciseId == exerciseId && !it.warmup }
             .groupBy { r1(it.weightKg) }
             .entries.sortedByDescending { it.value.size }
             .map { (kg, ss) -> kg to "${fmt(ss.first().weight)} ${ss.first().unit.label}" }
 
     /**
-     * Strength index: for each exercise, best e1RM per session relative to its first session (= 100).
+     * Strength index: for each exercise, best e1RM per session relative to its first session (= 100),
+     * counted from its strength baseline when it has one.
      * On each day the index is the average of every exercise's latest ratio, so one missed lift
      * doesn't drag the line down.
      */
     fun strengthIndex(d: TrainingData, exerciseIds: Collection<String>): List<Pair<LocalDate, Double>> {
         val perEx = exerciseIds.filter { !d.isAssisted(it) }.associateWith { id ->
-            d.sets.filter { it.exerciseId == id && !it.warmup && it.e1rmKg != null }
+            d.strengthSets.filter { it.exerciseId == id && !it.warmup && it.e1rmKg != null }
                 .groupBy { Dates.day(it.loggedAt) }
                 .mapValues { (_, ss) -> ss.maxOf { it.e1rmKg!! } }
                 .toSortedMap()

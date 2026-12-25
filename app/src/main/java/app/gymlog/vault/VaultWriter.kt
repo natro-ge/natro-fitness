@@ -102,7 +102,7 @@ class VaultWriter(
             s = s.copy(vaultFile = name)
         }
         val sets = db.setsForSession(s.id)
-        val history = sets.map { it.exerciseId }.distinct().associateWith { db.setsForExercise(it) }
+        val history = sets.map { it.exerciseId }.distinct().associateWith { db.strengthSets(it) }
         val lastTime = sets.map { it.exerciseId }.distinct().associateWith { db.lastTimeSets(it, s.id) }
         writeText(yearDir, s.vaultFile!!, Markdown.sessionNote(s, sets, history, lastTime, catalog))
     }
@@ -122,14 +122,14 @@ class VaultWriter(
         }
         val sets = db.setsForExercise(ex.id)
         val sessions = sets.map { it.sessionId }.distinct().mapNotNull { db.session(it) }
-        writeText(exDir, Markdown.exerciseFileName(ex) + ".md", Markdown.exerciseNote(ex, sets, sessions, imageName))
+        writeText(exDir, Markdown.exerciseFileName(ex) + ".md", Markdown.exerciseNote(ex, sets, sessions, imageName, db.baselines()[ex.id]))
     }
 
     private fun writeData(root: DocumentFile) {
         val dataDir = dir(root, "Data")
         val sessions = db.allSessions()
         val sets = db.allSets()
-        writeText(dataDir, "sets.csv", Markdown.setsCsv(sets, sessions.associateBy { it.id }, catalog))
+        writeText(dataDir, "sets.csv", Markdown.setsCsv(sets, sessions.associateBy { it.id }, catalog, db.baselines()))
         writeText(dataDir, "sessions.csv", Markdown.sessionsCsv(sessions, sets.groupBy { it.sessionId }))
     }
 

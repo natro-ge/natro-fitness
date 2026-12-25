@@ -67,6 +67,24 @@ class ConnectorTest {
         assertEquals(before, call("summary").getJSONArray("limits").length())
     }
 
+    /** A lift with a strength baseline: its older sets are marked, and its progress starts at the baseline. */
+    @Test fun strengthBaselines() {
+        val lifts = call("summary", JSONObject().put("weeks", 52)).getJSONArray("lifts")
+        for (i in 0 until lifts.length()) {
+            val lift = lifts.getJSONObject(i)
+            val from = lift.optString("counted_from").ifBlank { null }
+            if (from != null) assertTrue(lift.getJSONObject("first").getString("date") >= from)
+            val sessions = call("history", JSONObject().put("exercise_id", lift.getString("exercise_id")).put("limit", 60)).getJSONArray("sessions")
+            for (j in 0 until sessions.length()) {
+                val sets = sessions.getJSONObject(j).getJSONArray("sets")
+                for (k in 0 until sets.length()) {
+                    val set = sets.getJSONObject(k)
+                    assertEquals(set.toString(), from != null && set.getString("at") < from, set.optBoolean("before_baseline"))
+                }
+            }
+        }
+    }
+
     @Test fun refusals() {
         assertTrue(error("nope", JSONObject())!!.contains("Unknown operation"))
         assertTrue(error("edit_set", JSONObject().put("set_id", -5))!!.contains("No set"))

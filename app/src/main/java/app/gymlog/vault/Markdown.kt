@@ -1,5 +1,6 @@
 package app.gymlog.vault
 
+import app.gymlog.data.Baselines
 import app.gymlog.data.Catalog
 import app.gymlog.data.Exercise
 import app.gymlog.data.MuscleGroups
@@ -143,8 +144,8 @@ object Markdown {
 
     // ------------------------------------------------------------------ exercise note
 
-    fun exerciseNote(ex: Exercise, sets: List<SetEntry>, sessions: List<Session>, imageName: String?): String {
-        val working = sets.filter { !it.warmup }
+    fun exerciseNote(ex: Exercise, sets: List<SetEntry>, sessions: List<Session>, imageName: String?, strengthFrom: Long? = null): String {
+        val working = sets.filter { !it.warmup && (strengthFrom == null || it.loggedAt >= strengthFrom) }
         val best = working.filter { it.e1rmKg != null }.maxByOrNull { it.e1rmKg!! }
         val heaviest = working.maxByOrNull { it.weightKg }
         val group = ex.primaryMuscles.firstNotNullOfOrNull { MuscleGroups.groupOf(it) }
@@ -167,12 +168,17 @@ object Markdown {
         sb.appendLine("best_e1rm_kg: ${best?.e1rmKg?.let { fmt1(it) } ?: "null"}")
         sb.appendLine("best_set: ${best?.let { q(it.short()) } ?: "null"}")
         sb.appendLine("heaviest_kg: ${heaviest?.let { fmt1(it.weightKg) } ?: "null"}")
+        strengthFrom?.let { sb.appendLine("strength_from: ${date(it)}") }
         sb.appendLine("---")
         sb.appendLine("# ${ex.name}")
         sb.appendLine()
         imageName?.let { sb.appendLine("![[$it|240]]"); sb.appendLine() }
         sb.appendLine("**Equipment:** ${ex.equipment ?: "–"} · **Muscles:** ${(ex.primaryMuscles + ex.secondaryMuscles.map { "$it (secondary)" }).joinToString(", ")}")
         sb.appendLine()
+        strengthFrom?.let {
+            sb.appendLine("**Strength counts from ${date(it)}.** Earlier sessions (marked *old*) were done with different form or on another machine: they count for volume, not for bests or progression.")
+            sb.appendLine()
+        }
         sb.appendLine("## History")
         sb.appendLine("| Date | Session | Working sets | Best e1RM kg | Volume kg |")
         sb.appendLine("|------|---------|--------------|--------------|-----------|")
@@ -180,7 +186,7 @@ object Markdown {
             val w = ss.filter { !it.warmup }
             val sess = sessionById[sid]
             sb.appendLine(
-                "| ${date(ss.first().loggedAt)} | ${sess?.let { sessionLink(it) } ?: "–"} | " +
+                "| ${date(ss.first().loggedAt)}${if (strengthFrom != null && ss.first().loggedAt < strengthFrom) " *old*" else ""} | ${sess?.let { sessionLink(it) } ?: "–"} | " +
                     "${cell(w.joinToString(", ") { it.short() })} | ${w.mapNotNull { it.e1rmKg }.maxOrNull()?.let { fmt1(it) } ?: "–"} | " +
                     "${thousands(w.sumOf { it.volumeKg })} |"
             )
@@ -195,8 +201,8 @@ object Markdown {
         return if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
     }
 
-    fun setsCsv(sets: List<SetEntry>, sessions: Map<Long, Session>, catalog: Catalog): String {
-        val sb = StringBuilder("session_id,date,time,split,exercise_id,exercise,muscle_group,set_no,type,weight,unit,weight_kg,reps,rir,rest_s,e1rm_kg,volume_kg,note\n")
+    fun setsCsv(sets: List<SetEntry>, sessions: Map<Long, Session>, catalog: Catalog, baselines: Map<String, Long> = emptyMap()): String {
+        val sb = StringBuilder("session_id,date,time,split,exercise_id,exercise,muscle_group,set_no,type,weight,unit,weight_kg,reps,rir,rest_s,e1rm_kg,volume_kg,note,before_baseline\n")
         for ((sid, ss) in sets.groupBy { it.sessionId }) {
             val rest = restMap(ss)
             for (st in ss.sortedBy { it.loggedAt }) {
@@ -206,6 +212,7 @@ object Markdown {
                     st.exerciseId, ex?.name, ex?.primaryMuscles?.firstNotNullOfOrNull { MuscleGroups.groupOf(it) },
                     st.setNo, if (st.warmup) "warmup" else "work", fmt(st.weight), st.unit.label, fmt1(st.weightKg),
                     st.reps, st.rir, rest[st.id], st.e1rmKg?.let { fmt1(it) }, fmt1(st.volumeKg), st.note,
+                    if (Baselines.counts(st, baselines)) 0 else 1,
                 )
                 sb.append(row.joinToString(",") { csv(it) }).append('\n')
             }
@@ -266,6 +273,7 @@ object Markdown {
         | e1rm_kg | RIR-adjusted Epley estimate: weight_kg × (1 + (reps + rir) / 30); empty if reps + rir > 15 |
         | volume_kg | weight_kg × reps for working sets, 0 for warm-ups |
         | note | free-text note attached to the set |
+        | before_baseline | 1 = done with different form or on another machine, before he reset that exercise's strength baseline. **Exclude from progression, PR and strength analysis**; keep for volume |
 
         ## Conventions
         - Bodyweight exercises are logged with weight 0 (or the added weight for weighted variants).

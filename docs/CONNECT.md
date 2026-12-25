@@ -24,8 +24,8 @@ out.getString("error")   // a message to show, when it didn't
 | op | args | answer |
 |---|---|---|
 | `about` | — | `version`, `ops` |
-| `summary` | `weeks` (1–52, default 4) | `muscles` (hard sets a week against target, `volume` under/in range/over, `recovery` ready/recovering/not recovered, `fatigue`, `ready_at`, `last_trained`, `top_exercises`), `lifts` (first and last estimated 1RM in the range, `change_pct`), `prs`, `effort` (RIR mix), `sessions` (count, per week, last), `bodyweight`, `profile`, `limits`, `gym`, `missing_here`, `live`, `notes` on how it's counted |
-| `history` | `from`, `to`, `exercise_id`, `limit` (≤ 60, default 10), `include_hidden` | `sessions` newest first, each with its `sets` (with ids, for editing) |
+| `summary` | `weeks` (1–52, default 4) | `muscles` (hard sets a week against target, `volume` under/in range/over, `recovery` ready/recovering/not recovered, `fatigue`, `ready_at`, `last_trained`, `top_exercises`), `lifts` (first and last estimated 1RM in the range, `change_pct`; `counted_from` when he reset its strength baseline: nothing before that date counts for strength), `prs`, `effort` (RIR mix), `sessions` (count, per week, last), `bodyweight`, `profile`, `limits`, `gym`, `missing_here`, `live`, `notes` on how it's counted |
+| `history` | `from`, `to`, `exercise_id`, `limit` (≤ 60, default 10), `include_hidden` | `sessions` newest first, each with its `sets` (with ids, for editing; `before_baseline: true` on those from before the exercise's strength baseline) |
 | `exercises` | `query` (words in the name), `muscle`, `equipment`, `limit` (≤ 60) | the catalog, most used first: id, name, equipment, muscles, `sessions_done`, `last` sets, `missing_here` |
 | `live` | — | `running`; the session, `queue` (each exercise's `state`: not started/started/done, its sets and target), `can_undo_change` |
 | `plan` | `split` (default: the next day in the rotation) | the saved plan for that day, as the Plan screen shows it |

@@ -19,7 +19,7 @@ object DayTemplates {
     val days: Map<String, List<TemplateItem>> = linkedMapOf(
         "Push" to listOf(
             TemplateItem("Barbell_Bench_Press_-_Medium_Grip", "Barbell Bench Press", 3, "6–8", "45 kg"),
-            TemplateItem("Hack_Squat", "Hack Squat", 3, "8–10", "165 lb"),
+            TemplateItem("Hack_Squat", "Hack Squat", 3, "8–10", "140 lb"),
             TemplateItem("Seated_Cable_Rows", "Seated Cable Rows", 3, "8–12", "85 lb"),
             TemplateItem("Leverage_Shoulder_Press", "Leverage Shoulder Press", 2, "8–10", "45 lb"),
             TemplateItem("Side_Lateral_Raise", "Side Lateral Raise", 3, "12–20", "7.5 kg"),
@@ -34,8 +34,8 @@ object DayTemplates {
             TemplateItem("custom_abdominal_crunch_7996", "Abdominal Crunch", 2, "10–15", "80 lb"),
         ),
         "Legs" to listOf(
-            TemplateItem("Hack_Squat", "Hack Squat", 3, "12–15", "145–150 lb"),
-            TemplateItem("custom_iso_lateral_kneeling_leg_curl_56970", "Iso-lateral Kneeling Leg Curl", 3, "10–12", "45–50 lb"),
+            TemplateItem("Hack_Squat", "Hack Squat", 3, "12–15", "140 lb"),
+            TemplateItem("custom_iso_lateral_kneeling_leg_curl_56970", "Iso-lateral Kneeling Leg Curl", 3, "10–12", "36 lb"),
             TemplateItem("Leg_Extensions", "Leg Extensions", 2, "12–15", "110 lb"),
             TemplateItem("Seated_Cable_Rows", "Seated Cable Rows", 3, "10–12", "75–80 lb"),
             TemplateItem("custom_seated_cable_fly_71504", "Seated Cable Fly", 2, "12–15", "30 lb"),

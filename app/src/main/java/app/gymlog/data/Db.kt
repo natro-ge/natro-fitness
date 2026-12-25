@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Source of truth. The Obsidian vault is regenerated from this. */
-class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
+class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 5) {
 
     /** Called on every write (Changes.kt tells Natro, so its copy follows). */
     var onWrite: (() -> Unit)? = null
@@ -63,6 +63,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
         createGyms(db)
         createV3(db)
         createV4(db)
+        createV5(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -72,6 +73,19 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
             createV3(db)
         }
         if (oldVersion < 4) createV4(db)
+        if (oldVersion < 5) createV5(db)
+    }
+
+    /**
+     * Strength baselines (see [Baselines]). He did these two wrong until 24 Dec 2026 (squats at partial depth), so the
+     * heavier weights logged before then don't count. Set here, so it also holds after restoring an older backup.
+     */
+    private fun createV5(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE baselines(exercise_id TEXT PRIMARY KEY, from_ms INTEGER NOT NULL)")
+        val from = Dates.startMs(java.time.LocalDate.of(2026, 12, 24))
+        for (id in listOf("Hack_Squat", "custom_iso_lateral_kneeling_leg_curl_56970")) {
+            db.insert("baselines", null, ContentValues().apply { put("exercise_id", id); put("from_ms", from) })
+        }
     }
 
     /** v0.3: limits with an end date ("left knee hurts" for a week) and what a gym doesn't have. */
@@ -309,16 +323,17 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
 
     fun allSets(): List<SetEntry> = querySets("SELECT * FROM sets ORDER BY logged_at")
 
-    /** All sets of [exerciseId] from the most recent session (other than [excludeSessionId]) that included it. */
+    /** [setsForExercise] from its strength baseline on: what weights, bests and suggestions are judged against. */
+    fun strengthSets(exerciseId: String): List<SetEntry> = Baselines.after(setsForExercise(exerciseId), baselines())
+
+    /**
+     * All sets of [exerciseId] from the most recent session (other than [excludeSessionId]) that included it, unless
+     * that's before its strength baseline.
+     */
     fun lastTimeSets(exerciseId: String, excludeSessionId: Long): List<SetEntry> {
-        val sid = readableDatabase.rawQuery(
-            "SELECT session_id FROM sets WHERE exercise_id=? AND session_id<>? ORDER BY logged_at DESC LIMIT 1",
-            arrayOf(exerciseId, excludeSessionId.toString())
-        ).use { c -> if (c.moveToFirst()) c.getLong(0) else return emptyList() }
-        return querySets(
-            "SELECT * FROM sets WHERE exercise_id=? AND session_id=? ORDER BY logged_at",
-            exerciseId, sid.toString()
-        )
+        val sets = strengthSets(exerciseId).filter { it.sessionId != excludeSessionId }
+        val sid = sets.lastOrNull()?.sessionId ?: return emptyList()
+        return sets.filter { it.sessionId == sid }
     }
 
     /** exercise id -> number of sessions it appeared in. */
@@ -368,6 +383,24 @@ class Db(context: Context) : SQLiteOpenHelper(context, "gymlog.db", null, 4) {
         val db = written
         db.execSQL("INSERT OR IGNORE INTO exercise_prefs(exercise_id) VALUES(?)", arrayOf(exerciseId))
         db.execSQL("UPDATE exercise_prefs SET unit=? WHERE exercise_id=?", arrayOf(unit.name, exerciseId))
+    }
+
+    // ---------- strength baselines ----------
+
+    /** exercise id -> the first moment its sets count for strength (see [Baselines]). */
+    fun baselines(): Map<String, Long> =
+        readableDatabase.rawQuery("SELECT exercise_id, from_ms FROM baselines", null).use { c ->
+            val out = HashMap<String, Long>()
+            while (c.moveToNext()) out[c.getString(0)] = c.getLong(1)
+            out
+        }
+
+    /** Null counts every set again. */
+    fun setBaseline(exerciseId: String, fromMs: Long?) {
+        if (fromMs == null) written.delete("baselines", "exercise_id=?", arrayOf(exerciseId))
+        else written.insertWithOnConflict("baselines", null, ContentValues().apply {
+            put("exercise_id", exerciseId); put("from_ms", fromMs)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     // ---------- custom exercises ----------

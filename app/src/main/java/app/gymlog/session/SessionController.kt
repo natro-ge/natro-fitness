@@ -405,7 +405,7 @@ object SessionController {
 
         banner = null
         if (!d.warmup && !ex.name.lowercase().contains("assisted")) {
-            val prevBest = db.setsForExercise(ex.id).mapNotNull { it.e1rmKg }.maxOrNull()
+            val prevBest = db.strengthSets(ex.id).mapNotNull { it.e1rmKg }.maxOrNull()
             val e = entry.e1rmKg
             if (e != null && prevBest != null && e > prevBest + 0.05) banner = "🏆 New best: ${entry.short()}"
         }

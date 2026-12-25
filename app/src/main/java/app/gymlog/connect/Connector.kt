@@ -2,6 +2,7 @@ package app.gymlog.connect
 
 import app.gymlog.ai.DayPlan
 import app.gymlog.ai.PlannedExercise
+import app.gymlog.data.Baselines
 import app.gymlog.data.Calc
 import app.gymlog.data.Dates
 import app.gymlog.data.Filters
@@ -126,6 +127,7 @@ object Connector {
         .put("weight", s.weight).put("unit", s.unit.label).put("reps", s.reps)
         .put("rir", s.rir ?: JSONObject.NULL).put("at", iso(s.loggedAt)).put("note", s.note ?: JSONObject.NULL)
         .put("text", s.short())
+        .apply { if (d != null && !Baselines.counts(s, d.baselines)) put("before_baseline", true) }
 
     private fun sessionJson(s: Session): JSONObject = JSONObject()
         .put("id", s.id).put("started", iso(s.startedAt)).put("ended", s.endedAt?.let { iso(it) } ?: JSONObject.NULL)
@@ -184,7 +186,8 @@ object Connector {
                     .put("measure", if (d.isAssisted(id)) "counterweight kg (less is stronger)" else "estimated 1RM kg")
                     .put("first", JSONObject().put("date", first.day.toString()).put("value", Calc.r1(first.value)).put("best_set", first.label))
                     .put("last", JSONObject().put("date", last.day.toString()).put("value", Calc.r1(last.value)).put("best_set", last.label))
-                    .put("change_pct", if (first.value > 0) Calc.r1((last.value - first.value) / first.value * 100) else 0.0),
+                    .put("change_pct", if (first.value > 0) Calc.r1((last.value - first.value) / first.value * 100) else 0.0)
+                    .apply { d.baselines[id]?.let { put("counted_from", day(it)) } },
             )
         }
 
@@ -220,6 +223,7 @@ object Connector {
                 "Hard set = RIR 0–2. Per week = total × 7 / days in range. A main muscle gets 1 set, helpers 0.5.",
                 "Recovery: hard set 1, easy 0.5, unrated 0.75 of fatigue, fading over 72 h (big muscles) or 48 h (small).",
                 "Assisted exercises log the counterweight: less weight is harder.",
+                "A lift with counted_from was done wrong or on another machine before that date: its older sets (before_baseline in history) say nothing about his strength, so never plan or compare from them. They still count for volume and recovery.",
             )))
     }
 

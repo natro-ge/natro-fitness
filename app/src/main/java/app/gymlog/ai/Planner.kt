@@ -38,7 +38,7 @@ data class PlannedExercise(
     fun loadable(): PlannedExercise {
         val c = SessionController
         val equipment = c.catalog.byId(exerciseId)?.equipment
-        val history = c.db.setsForExercise(exerciseId)
+        val history = c.db.strengthSets(exerciseId)
         return copy(
             weight = WeightCheck.loadable(weight, unit, equipment, history),
             warmups = warmups.map { it.copy(weight = WeightCheck.loadable(it.weight, it.unit, equipment, history)) },
@@ -49,7 +49,7 @@ data class PlannedExercise(
     fun weightWarning(): String? {
         val c = SessionController
         val ex = c.catalog.byId(exerciseId) ?: return null
-        return WeightCheck.warning(weight, unit, c.db.setsForExercise(exerciseId), c.stepFor(ex, unit),
+        return WeightCheck.warning(weight, unit, c.db.strengthSets(exerciseId), c.stepFor(ex, unit),
             assisted = ex.name.lowercase().contains("assisted"))
     }
 
@@ -287,7 +287,7 @@ Use only exercise_id values from the list provided. The plan note is one or two 
             val ss = d.sets.filter { it.sessionId == s.id }
             if (ss.isEmpty()) continue
             sb.appendLine("${Dates.withDow(s.startedAt)} · ${s.split}" + (s.gym?.let { " · $it" } ?: "") + " · ${Calc.minutes(s, ss)} min")
-            for ((id, es) in ss.groupBy { it.exerciseId }) {
+            for ((id, es) in app.gymlog.data.Baselines.after(ss, d.baselines).groupBy { it.exerciseId }) {
                 sb.append("  ${d.name(id)} [$id]: ")
                 sb.appendLine(es.joinToString(", ") { x ->
                     (if (x.warmup) "W " else "") + "${fmt(x.weight)}${x.unit.label}×${x.reps}" + (x.rir?.let { "@${rirLabel(it)}" } ?: "")
@@ -297,6 +297,9 @@ Use only exercise_id values from the list provided. The plan note is one or two 
         sb.appendLine()
         sb.appendLine("## Data notes")
         sb.appendLine("- Assisted Triceps Dip logs the counterweight: less weight is harder.")
+        for ((id, from) in d.baselines) if (d.sets.any { it.exerciseId == id }) {
+            sb.appendLine("- ${d.name(id)} [$id]: strength counts from ${Dates.withDow(from)}. Earlier sets were done with different form or on another machine and are left out above, so don't plan from heavier weights he may mention from before; the weekly volume and recovery still include them.")
+        }
         sb.appendLine()
 
         describeAllowed(sb, d, allowed(d, DayTemplates.days.values.flatten().map { it.exerciseId }, today))
