@@ -177,7 +177,7 @@ fun SettingsScreen(nav: Nav) {
         item {
             Panel {
                 Label("About")
-                Text("GymLog 0.2 · Fonts: Barlow and Barlow Condensed (SIL Open Font License). Body map shapes: react-native-body-highlighter by Hicham El Abbassi (MIT).",
+                Text("GymLog 0.2 · Fonts: Barlow and Barlow Condensed (SIL Open Font License). Body map shapes: MuscleMap by Jsplice and contributors (MIT).",
                     style = MaterialTheme.typography.bodySmall, color = Gym.colors.iron2)
             }
             Spacer(Modifier.height(16.dp))

@@ -21,7 +21,7 @@ sealed class RangeOption {
 
     val label: String
         get() = when (this) {
-            is Weeks -> "Last $n weeks"
+            is Weeks -> if (n == 1) "Last 7 days" else "Last $n weeks"
             All -> "All time"
             is Custom -> "${Dates.short(from)} – ${Dates.short(to)}"
         }
@@ -93,6 +93,14 @@ class TrainingData(
         overrides[exerciseId] ?: catalog.byId(exerciseId)?.let { MuscleCredit.defaults(it) } ?: emptyMap()
     }
 
+    private val mapCreditCache = HashMap<String, Map<MapMuscle, Double>>()
+
+    /** [credit], split into the heat map's 20 muscles. */
+    fun mapCredit(exerciseId: String): Map<MapMuscle, Double> =
+        mapCreditCache.getOrPut(exerciseId) { HeatMap.split(name(exerciseId), credit(exerciseId)) }
+
+    val mapTargets: Map<MapMuscle, Target> = HeatMap.targets(targets)
+
     fun isAssisted(exerciseId: String) = name(exerciseId).lowercase().contains("assisted")
 
     /** Range covering all logged data (for "All time"). */
@@ -150,16 +158,23 @@ object Calc {
         return out
     }
 
+    /** Total set credit per muscle on the heat map. */
+    fun mapTotals(d: TrainingData, sets: List<SetEntry>): Map<MapMuscle, Double> {
+        val out = MapMuscle.entries.associateWith { 0.0 }.toMutableMap()
+        for (s in sets) for ((m, c) in d.mapCredit(s.exerciseId)) out[m] = out[m]!! + c
+        return out
+    }
+
     /** Weekly figure = total × 7 / days in range. */
     fun weekly(total: Double, span: Span) = total * 7.0 / span.days
 
     /** Per-week totals for one muscle (Monday weeks) across the span. */
-    fun weeklySeries(d: TrainingData, sets: List<SetEntry>, span: Span, muscle: Muscle?): List<Pair<LocalDate, Double>> {
+    fun weeklySeries(d: TrainingData, sets: List<SetEntry>, span: Span, muscle: MapMuscle?): List<Pair<LocalDate, Double>> {
         val weeks = generateSequence(Dates.weekStart(span.from)) { it.plusWeeks(1) }.takeWhile { !it.isAfter(span.to) }.toList()
         val out = LinkedHashMap<LocalDate, Double>().apply { weeks.forEach { put(it, 0.0) } }
         for (s in sets) {
             val w = Dates.weekStart(Dates.day(s.loggedAt))
-            val c = if (muscle == null) 1.0 else d.credit(s.exerciseId)[muscle] ?: 0.0
+            val c = if (muscle == null) 1.0 else d.mapCredit(s.exerciseId)[muscle] ?: 0.0
             if (c > 0 && w in out) out[w] = out[w]!! + c
         }
         return out.toList()
@@ -168,9 +183,13 @@ object Calc {
     data class ExerciseShare(val exerciseId: String, val credit: Double, val sets: Int, val total: Double)
 
     /** Exercises that train [m], with how much they contributed in [sets]. */
-    fun exercisesFor(d: TrainingData, m: Muscle, sets: List<SetEntry>): List<ExerciseShare> =
+    fun exercisesFor(d: TrainingData, m: Muscle, sets: List<SetEntry>) = shares(sets) { d.credit(it)[m] }
+
+    fun exercisesFor(d: TrainingData, m: MapMuscle, sets: List<SetEntry>) = shares(sets) { d.mapCredit(it)[m] }
+
+    private fun shares(sets: List<SetEntry>, credit: (String) -> Double?): List<ExerciseShare> =
         sets.groupBy { it.exerciseId }.mapNotNull { (id, ss) ->
-            val c = d.credit(id)[m] ?: return@mapNotNull null
+            val c = credit(id) ?: return@mapNotNull null
             if (c <= 0) null else ExerciseShare(id, c, ss.size, c * ss.size)
         }.sortedByDescending { it.total }
 

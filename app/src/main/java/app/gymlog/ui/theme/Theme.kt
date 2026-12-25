@@ -19,6 +19,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.gymlog.R
+import app.gymlog.data.HeatState
+
+/** The muscle heat map's reds, the same as Natro's Gym panel (its desktop/src/GymHeat.svelte). */
+@Immutable
+data class HeatColors(
+    val body: Color,
+    val none: Color,
+    val underLow: Color,
+    val underHigh: Color,
+    val inRange: Color,
+    val over: Color,
+    val edge: Color,
+) {
+    fun of(state: HeatState): Color = when (state) {
+        HeatState.NONE -> none
+        HeatState.UNDER_LOW -> underLow
+        HeatState.UNDER_HIGH -> underHigh
+        HeatState.IN -> inRange
+        HeatState.OVER -> over
+    }
+}
 
 /**
  * "Chalk and plates": gym materials instead of wallpaper colours. Chalk-white in light mode,
@@ -37,9 +58,7 @@ data class GymColors(
     val onPlate: Color,
     val plateWash: Color,
     val heat: List<Color>,
-    val body: Color,
-    val skin: Color,
-    val outline: Color,
+    val heatMap: HeatColors,
     val p25: Color,
     val p20: Color,
     val p15: Color,
@@ -64,9 +83,10 @@ private val Light = GymColors(
         Color(0xFFC9CEC8), Color(0xFFB7D3F6), Color(0xFF86B6EF),
         Color(0xFF5598E7), Color(0xFF256ABF), Color(0xFF104281),
     ),
-    body = Color(0xFFDFE3DD),
-    skin = Color(0xFFF8F9F6),
-    outline = Color(0xFF1B1E21),
+    heatMap = HeatColors(
+        body = Color(0xFFA7AAB0), none = Color(0xFFF1E1E1), underLow = Color(0xFFECC3C3), underHigh = Color(0xFFE08B8F),
+        inRange = Color(0xFFC8232C), over = Color(0xFF7F0B12), edge = Color(0xFFFFFFFF),
+    ),
     p25 = Color(0xFFD33A2F),
     p20 = Color(0xFF2A55C9),
     p15 = Color(0xFFE8AC00),
@@ -91,9 +111,10 @@ private val Dark = GymColors(
         Color(0xFF33373C), Color(0xFF184F95), Color(0xFF1C5CAB),
         Color(0xFF2A78D6), Color(0xFF5598E7), Color(0xFF9EC5F4),
     ),
-    body = Color(0xFF26292D),
-    skin = Color(0xFF1B1D20),
-    outline = Color(0xFF9AA0A6),
+    heatMap = HeatColors(
+        body = Color(0xFF55585E), none = Color(0xFF6E6466), underLow = Color(0xFF8A4B50), underHigh = Color(0xFFB8333B),
+        inRange = Color(0xFFE5383F), over = Color(0xFFFF7A7A), edge = Color(0xFF3E4146),
+    ),
     p25 = Color(0xFFD33A2F),
     p20 = Color(0xFF5B82EA),
     p15 = Color(0xFFE8AC00),

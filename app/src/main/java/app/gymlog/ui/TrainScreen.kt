@@ -44,7 +44,9 @@ import androidx.compose.ui.unit.sp
 import app.gymlog.data.Calc
 import app.gymlog.data.DayTemplates
 import app.gymlog.data.Dates
+import app.gymlog.data.MapMuscle
 import app.gymlog.data.MuscleGroups
+import app.gymlog.data.RangeOption
 import app.gymlog.data.Splits
 import app.gymlog.data.TrainingData
 import app.gymlog.data.fmt1
@@ -248,7 +250,8 @@ private fun UnderTargetCard(nav: Nav, data: TrainingData) {
         else FlowChips {
             lag.forEach { l ->
                 Chip("${l.muscle.label} ${fmt1(l.perWeek)} / ${app.gymlog.data.fmt(l.target.low)}", onClick = {
-                    BodyState.selected = l.muscle
+                    BodyState.range = RangeOption.Weeks(4) // the weeks this card counts
+                    BodyState.selected = MapMuscle.of(l.muscle)
                     nav.tab(Route.Body)
                 })
             }

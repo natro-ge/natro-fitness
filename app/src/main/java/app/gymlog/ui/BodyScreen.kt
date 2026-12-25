@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import app.gymlog.data.Calc
 import app.gymlog.data.Dates
 import app.gymlog.data.FilterState
-import app.gymlog.data.Muscle
+import app.gymlog.data.HeatMap
+import app.gymlog.data.HeatState
+import app.gymlog.data.MapMuscle
 import app.gymlog.data.RangeOption
 import app.gymlog.data.TrainingData
 import app.gymlog.data.fmt
@@ -55,7 +59,9 @@ import java.time.ZoneOffset
 
 /** Muscle picked on Body (also set from Train's under-target chips). */
 object BodyState {
-    var selected by mutableStateOf<Muscle?>(null)
+    var selected by mutableStateOf<MapMuscle?>(null)
+    /** Body's own range: the last 7 days, as on Natro's map, while Progress and Stats look further back. */
+    var range by mutableStateOf<RangeOption>(RangeOption.Weeks(1))
     var total by mutableStateOf(false)
 }
 
@@ -65,20 +71,27 @@ fun rememberTrainingData(): TrainingData {
     return remember(c.state.version, c.dataVersion) { TrainingData.load(c.db, c.catalog) }
 }
 
-/** Range, set type, split and gym chips. Changes apply to Body, Progress and Stats alike. */
+/** Range, set type, split and gym chips. Changes apply to Body, Progress and Stats alike, but for the range, which Body keeps its own. */
 @Composable
-fun FilterBar(data: TrainingData, sets: Boolean = true, split: Boolean = true, gym: Boolean = true) {
+fun FilterBar(
+    data: TrainingData,
+    sets: Boolean = true,
+    split: Boolean = true,
+    gym: Boolean = true,
+    range: RangeOption = FilterState.filters.range,
+    onRange: (RangeOption) -> Unit = { FilterState.filters = FilterState.filters.copy(range = it) },
+) {
     val f = FilterState.filters
     var customOpen by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MenuChip(
-            f.range.label,
+            range.label,
             listOf<Pair<RangeOption?, String>>(
-                RangeOption.Weeks(2) to "Last 2 weeks", RangeOption.Weeks(4) to "Last 4 weeks",
+                RangeOption.Weeks(1) to "Last 7 days", RangeOption.Weeks(2) to "Last 2 weeks", RangeOption.Weeks(4) to "Last 4 weeks",
                 RangeOption.Weeks(8) to "Last 8 weeks", RangeOption.Weeks(12) to "Last 12 weeks",
                 RangeOption.All to "All time", null to "Custom range…",
             ),
-            { r -> if (r == null) customOpen = true else FilterState.filters = f.copy(range = r) },
+            { r -> if (r == null) customOpen = true else onRange(r) },
         )
         if (sets) MenuChip(
             if (f.hardOnly) "Hard sets" else "All working sets",
@@ -110,7 +123,7 @@ fun FilterBar(data: TrainingData, sets: Boolean = true, split: Boolean = true, g
                     if (a != null && b != null) {
                         val from = Instant.ofEpochMilli(a).atZone(ZoneOffset.UTC).toLocalDate()
                         val to = Instant.ofEpochMilli(b).atZone(ZoneOffset.UTC).toLocalDate()
-                        FilterState.filters = f.copy(range = RangeOption.Custom(minOf(from, to), maxOf(from, to)))
+                        onRange(RangeOption.Custom(minOf(from, to), maxOf(from, to)))
                     }
                     customOpen = false
                 }) { Text("Apply") }
@@ -126,13 +139,12 @@ fun FilterBar(data: TrainingData, sets: Boolean = true, split: Boolean = true, g
 fun BodyScreen(nav: Nav) {
     val g = Gym.colors
     val data = rememberTrainingData()
-    val f = FilterState.filters
+    val f = FilterState.filters.copy(range = BodyState.range)
     val span = remember(data, f) { data.span(f.range) }
     val sets = remember(data, f) { data.setsIn(f, span) }
-    val totals = remember(data, f) { Calc.muscleTotals(data, sets) }
+    val totals = remember(data, f) { Calc.mapTotals(data, sets) }
     val perWeek = totals.mapValues { Calc.weekly(it.value, span) }
-    // Total mode colours by total, scaled to the same bins per week of range.
-    val shade = if (BodyState.total) totals.mapValues { it.value / span.weeks } else perWeek
+    val states = perWeek.mapValues { (m, v) -> HeatMap.state(v, data.mapTargets[m]!!) }
     val sel = BodyState.selected
 
     LazyColumn(Modifier.fillMaxSize().then(ScreenPad), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,38 +153,40 @@ fun BodyScreen(nav: Nav) {
                 Segmented(listOf(false to "Week", true to "Total"), BodyState.total, { BodyState.total = it }, Modifier.width(140.dp))
             }
         }
-        item { FilterBar(data) }
+        item { FilterBar(data, range = BodyState.range, onRange = { BodyState.range = it }) }
         item {
             BodyFigures(
-                perWeek = shade,
+                states = states,
                 selected = sel,
                 onTap = { m -> BodyState.selected = m },
-                description = "Body map shaded by ${if (f.hardOnly) "hard" else "working"} sets per week, ${f.range.label}",
+                description = "Body map: ${if (f.hardOnly) "hard" else "working"} sets per week against each muscle's target, ${f.range.label}",
             )
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                Label("0 ")
-                g.heat.forEach { Box(Modifier.padding(horizontal = 1.dp).width(22.dp).height(8.dp).clip(RoundedCornerShape(2.dp)).background(it)) }
-                Label(if (BodyState.total) " ${fmt(15 * span.weeks)}+ sets in total" else " 15+ sets / week")
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                val h = g.heatMap
+                LegendItem("None", h.none)
+                LegendItem("Under", h.underLow, h.underHigh)
+                LegendItem("In range", h.inRange)
+                LegendItem("Over", h.over)
             }
         }
         item {
             Panel {
                 Label("${if (f.hardOnly) "Hard sets" else "Working sets"} ${if (BodyState.total) "in total" else "per week"} · tap for details")
-                val rows = Muscle.entries.sortedByDescending { totals[it] }
+                val rows = MapMuscle.entries.sortedByDescending { totals[it] }
                 rows.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { m ->
                             val v = if (BodyState.total) totals[m]!! else perWeek[m]!!
-                            val t = data.targets[m]!!
+                            val t = data.mapTargets[m]!!
                             val under = perWeek[m]!! < t.low
                             Row(
                                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (m == sel) g.plateWash else g.chalk)
                                     .clickable { BodyState.selected = m }.padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(Modifier.width(10.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(g.heat[heatBin(shade[m] ?: 0.0)]))
+                                Box(Modifier.width(10.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(g.heatMap.of(states[m] ?: HeatState.NONE)))
                                 Spacer(Modifier.width(8.dp))
                                 Text(m.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1)
                                 Text(fmt1(v), style = MaterialTheme.typography.labelLarge, color = if (under && !BodyState.total) g.warn else g.iron)
@@ -189,15 +203,28 @@ fun BodyScreen(nav: Nav) {
     if (sel != null) MuscleSheet(nav, data, sel, onDismiss = { BodyState.selected = null })
 }
 
+/** A colour of the map and what it means; two colours share one swatch, half each. */
 @Composable
-private fun MuscleSheet(nav: Nav, data: TrainingData, m: Muscle, onDismiss: () -> Unit) {
+private fun LegendItem(text: String, color: Color, second: Color = color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(10.dp).height(10.dp).clip(RoundedCornerShape(3.dp))) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(color))
+            Box(Modifier.weight(1f).fillMaxHeight().background(second))
+        }
+        Spacer(Modifier.width(5.dp))
+        Label(text)
+    }
+}
+
+@Composable
+private fun MuscleSheet(nav: Nav, data: TrainingData, m: MapMuscle, onDismiss: () -> Unit) {
     val g = Gym.colors
-    val f = FilterState.filters
+    val f = FilterState.filters.copy(range = BodyState.range)
     val span = data.span(f.range)
     val sets = data.setsIn(f, span)
-    val total = Calc.muscleTotals(data, sets)[m]!!
+    val total = Calc.mapTotals(data, sets)[m]!!
     val perWeek = Calc.weekly(total, span)
-    val t = data.targets[m]!!
+    val t = data.mapTargets[m]!!
     // Trend: at least the last 8 weeks so there is a line to read.
     val trendSpan = if (span.days < 56) data.span(RangeOption.Weeks(8)) else span
     val trendSets = data.setsIn(f.copy(range = RangeOption.Custom(trendSpan.from, trendSpan.to)), trendSpan)
@@ -242,10 +269,10 @@ private fun MuscleSheet(nav: Nav, data: TrainingData, m: Muscle, onDismiss: () -
                 ) { Icon(Ico.RIGHT, size = 16.dp) }
             }
             if (shares.isNotEmpty()) SecondaryButton("See all ${fmt1(total)} sets", {
-                val ids = sets.filter { (data.credit(it.exerciseId)[m] ?: 0.0) > 0 }.map { it.id }
+                val ids = sets.filter { (data.mapCredit(it.exerciseId)[m] ?: 0.0) > 0 }.map { it.id }
                 onDismiss(); nav.go(Route.Sets("${m.label} · ${f.range.label}", ids))
             })
-            TextButton(onClick = { onDismiss(); nav.go(Route.Data) }) { Text("Change which exercises count for ${m.label.lowercase()}") }
+            TextButton(onClick = { onDismiss(); nav.go(Route.Data) }) { Text("Change which exercises count for ${m.parent.label.lowercase()}") }
         }
     }
 }

@@ -1,10 +1,10 @@
-Muscle shapes in body_paths.json come from react-native-body-highlighter
-https://github.com/HichamELBSI/react-native-body-highlighter (assets/bodyFront.ts, assets/bodyBack.ts)
-Converted to JSON with normalized path syntax for GymLog.
+Muscle shapes in body_paths.json come from MuscleMap's male figures
+https://github.com/Jsplice/MuscleMap (packages/assets), at 170cfacda79376dd59ac0cf2f7dfab8ff9f4443a
+Taken from Natro's desktop/src/body.ts (made by its scripts/make-body.py), with the chest cut into upper and lower.
 
 MIT License
 
-Copyright (c) 2022 ELABBASSI Hicham
+Copyright (c) 2026 Jsplice / MuscleMap contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -23,3 +23,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Scope of this license:
+
+- The MIT license above covers EVERYTHING in this repository — all source code,
+  the SVG muscle path data in `packages/assets` (original traced vector work),
+  and the body photographs in `apps/playground/public/` (`bg-male-*.png`,
+  `bg-female-*.png`).
+- The body photographs were generated with OpenAI image tooling (from the
+  maintainer's own prompts) and manually edited. They are released under MIT as
+  well — free to use, copy, modify, and redistribute. See ASSET_PROVENANCE.md
+  for details.
